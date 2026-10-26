@@ -26,6 +26,11 @@ import { FeatureCosts } from "./FeatureCosts";
 import { COSTS_ENABLED } from "@/domain/flags";
 import { useDebouncedText } from "@/hooks/useDebouncedText";
 import { useT } from "@/i18n";
+import { MoveSubtaskPicker } from "./MoveSubtaskPicker";
+import { beginSubtaskDrag } from "@/components/shared/subtaskDrag";
+import { useSubtaskDragStore } from "@/stores/subtaskDragStore";
+import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/subtaskDrop";
+import { showToast } from "@/stores/undoStore";
 
 interface DetailsTabProps {
   feature: Feature;
@@ -35,6 +40,9 @@ interface DetailsTabProps {
   /** Desktop hosts comments in their own right-panel tab, so hide the inline
    * thread there; mobile keeps it inline (no tabs). */
   hideComments?: boolean;
+  /** May the user write to this other task? Decides where a subtask can be
+   * moved (Subtask-Move-Spec SM1). Absent = nowhere, which hides the button. */
+  canEditTarget?: (f: Feature) => boolean;
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -67,7 +75,7 @@ const PANEL_ACTION_OFF =
 const PLAN_ON = { background: "#EE7240", color: "#0A1428" } as const;
 const PLAN_OFF = { background: "#F1F5F9", color: "#64748B" } as const;
 
-export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, hideComments }: DetailsTabProps) {
+export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, hideComments, canEditTarget }: DetailsTabProps) {
   // A "done" task is locked: every content field is read-only. Only the status
   // (so it can be reopened) and the duplicate/delete actions stay on the real
   // permission. Reusing the name `canEdit` means all field bindings below pick
@@ -95,6 +103,18 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
   const addSubtask = usePulseStore((s) => s.addSubtask);
   const patchSubtask = usePulseStore((s) => s.patchSubtask);
   const removeSubtask = usePulseStore((s) => s.removeSubtask);
+  const moveSubtask = usePulseStore((s) => s.moveSubtask);
+  const features = usePulseStore((s) => s.features);
+  // Subtask moves (Subtask-Move-Spec §2–4).
+  const [movePicker, setMovePicker] = useState<{ subtaskId: string; anchor: DOMRect } | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const dragging = useSubtaskDragStore((s) => (s.drag?.fromId === feature.id ? s.drag.subtaskId : null));
+  const dropSlot = useSubtaskDragStore((s) => (s.drag && s.target?.taskId === feature.id ? s.target.slot : null));
+  const confirmMoved = (subtaskTitle: string, toId: string) => {
+    const to = usePulseStore.getState().features.find((f) => f.id === toId);
+    showToast(t("details.subtaskMoved", { title: subtaskTitle, task: to?.title || t("common.untitledTask") }));
+  };
+  const canMoveOut = !!canEditTarget && features.some((f) => f.id !== feature.id && f.status !== DONE_STATUS_ID && canEditTarget(f));
   const addAttachment = usePulseStore((s) => s.addAttachment);
   const removeAttachment = usePulseStore((s) => s.removeAttachment);
 
@@ -358,16 +378,55 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
         <span className="mono text-xs" style={{ color: "#64748B" }}>
           {t("details.subtasks")} {(feature.children || []).length > 0 && `(${feature.children!.length})`}
         </span>
-        <div className="flex flex-col gap-1.5 mt-2">
+        <div
+          className="flex flex-col gap-1.5 mt-2"
+          {...(canEdit ? { [DROP_ATTR]: feature.id, [DROP_COUNT_ATTR]: (feature.children || []).length } : {})}
+        >
           {(feature.children || []).length === 0 && <span className="mono text-xs" style={{ color: "#78859A" }}>{t("details.noSubtasks")}</span>}
-          {(feature.children || []).map((c) => {
+          {(feature.children || []).map((c, i, all) => {
             const cm = statusMetaOf(c.status, statuses);
-            const open = !!expandedSubs[c.id];
+            const lifted = dragging === c.id;
+            const open = !!expandedSubs[c.id] && !lifted;
+            // Insertion line: above this row, or below the last one.
+            const lineAbove = dropSlot === i;
+            const lineBelow = dropSlot === all.length && i === all.length - 1;
             const respId = c.resources?.[0] ?? null;
             const resp = respId ? resources.find((x) => x.id === respId) ?? null : null;
             return (
-              <div key={c.id} className="rounded" style={{ border: "1px solid #E2DFD9" }}>
+              <div
+                key={c.id}
+                {...{ [ROW_ATTR]: i, [ROW_TASK_ATTR]: feature.id }}
+                className="rounded"
+                style={{
+                  border: "1px solid #E2DFD9",
+                  opacity: lifted ? 0.4 : 1,
+                  boxShadow: lineAbove ? "0 -3px 0 -1px #EE7240" : lineBelow ? "0 3px 0 -1px #EE7240" : undefined,
+                }}
+              >
                 <div className="flex items-center gap-1.5 px-2 py-1.5">
+                  {canEdit && (
+                    // Always visible, not hover-revealed (SM3): hover does not
+                    // exist on touch and this is the phone's only subtask list.
+                    // touch-action on the grip alone, so the row still scrolls.
+                    <button
+                      className="no-press flex items-center justify-center"
+                      title={t("details.dragToReorder")}
+                      aria-label={t("details.dragToReorder")}
+                      onPointerDown={(e) => beginSubtaskDrag(e, { fromId: feature.id, subtaskId: c.id, fromIndex: i, title: c.title }, (toId) => confirmMoved(c.title, toId))}
+                      onKeyDown={(e) => {
+                        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                        e.preventDefault();
+                        const to = e.key === "ArrowUp" ? i - 1 : i + 1;
+                        if (to < 0 || to >= all.length) return;
+                        void moveSubtask(feature.id, c.id, feature.id, to).then((ok) => {
+                          if (ok) setAnnounce(t("details.subtaskPosition", { n: to + 1, total: all.length }));
+                        });
+                      }}
+                      style={{ flexShrink: 0, width: 16, marginLeft: -4, cursor: "grab", touchAction: "none", color: "#94A3B8" }}
+                    >
+                      <Icon name="drag_indicator" size={16} />
+                    </button>
+                  )}
                   <button onClick={() => setExpandedSubs((s) => ({ ...s, [c.id]: !s[c.id] }))} title={open ? t("details.collapse") : t("details.expand")} className="flex items-center justify-center" style={{ flexShrink: 0, width: 22 }}>
                     <Icon name={open ? "keyboard_arrow_down" : "chevron_right"} size={22} style={{ color: "#475569" }} />
                   </button>
@@ -382,6 +441,16 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
                   <span style={{ width: 8, height: 8, borderRadius: "50%", background: cm.border, flexShrink: 0 }} />
                   <SubtaskTitleInput title={c.title} disabled={!canEdit} done={c.status === "done"} onCommit={(v) => void patchSubtask(feature.id, c.id, { title: v })} />
                   {resp && <ResourceBadge resourceId={resp.id} size={16} title={t("details.responsibleName", { name: resp.name })} />}
+                  {canEdit && canMoveOut && (
+                    <button
+                      onClick={(e) => setMovePicker({ subtaskId: c.id, anchor: e.currentTarget.getBoundingClientRect() })}
+                      title={t("details.moveSubtask")}
+                      aria-label={t("details.moveSubtask")}
+                      aria-haspopup="dialog"
+                    >
+                      <Icon name="move_item" size={14} style={{ color: "#64748B" }} />
+                    </button>
+                  )}
                   {canEdit && (
                     <button onClick={async (e) => { if (await confirmAt(e, { message: t("details.deleteSubtaskMsg", { title: c.title }) })) void removeSubtask(feature.id, c.id); }} title={t("details.deleteSubtask")}>
                       <Icon name="close" size={13} style={{ color: "#64748B" }} />
@@ -425,6 +494,27 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
             );
           })}
         </div>
+        <span aria-live="polite" className="sr-only">{announce}</span>
+        {movePicker && canEditTarget && (() => {
+          const sub = (feature.children || []).find((c) => c.id === movePicker.subtaskId);
+          if (!sub) return null;
+          return (
+            <MoveSubtaskPicker
+              source={feature}
+              subtask={sub}
+              canEditTarget={canEditTarget}
+              anchor={movePicker.anchor}
+              onClose={() => setMovePicker(null)}
+              onPick={(target) => {
+                setMovePicker(null);
+                // Appended, and the panel stays on this task (SM2).
+                void moveSubtask(feature.id, sub.id, target.id, (target.children || []).length).then((ok) => {
+                  if (ok) confirmMoved(sub.title, target.id);
+                });
+              }}
+            />
+          );
+        })()}
         {canEdit && (
           <button onClick={() => void addSubtask(feature.id)} className={`${PANEL_ACTION} mt-2`}>
             <Icon name="add" size={17} />

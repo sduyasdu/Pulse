@@ -231,6 +231,51 @@ describe("granular roles (Permissions-Spec §4)", () => {
     await assertFails(updateDoc(doc(bob, "pulses", "p1", "pulseMembers", "bob"), { role: "editor" }));
   });
 
+  // Subtask-Move-Spec SM10/SM14: a move between tasks is one writeBatch over
+  // both children arrays, and the rules are NOT changed for it. The claim that
+  // it can never duplicate or lose a subtask rests on the batch failing whole
+  // when either doc is refused — pinned here, both the allow and the deny.
+  describe("subtask move — one batch over two tasks", () => {
+    const sub = { id: "s1", title: "Draft copy", status: "planned", resources: [] };
+    async function seedMoveFixture() {
+      await seedLeadFixture();
+      await seed(async (db) => {
+        await setDoc(doc(db, "pulses", "p1", "features", "f_led"), { title: "led", x: 0, y: 0, duration: 1, status: "planned", resources: [], leadUid: "lee", assignedUids: ["lee"], children: [sub] });
+        await setDoc(doc(db, "pulses", "p1", "features", "f_led2"), { title: "led2", x: 0, y: 0, duration: 1, status: "planned", resources: [], leadUid: "lee", assignedUids: ["lee"], children: [] });
+        await setDoc(doc(db, "pulses", "p1", "pulseMembers", "ed"), { uid: "ed", email: "ed@example.com", role: "editor", joinedAt: Date.now(), caps: { ...leadCaps, editScope: "all" } });
+      });
+    }
+    const move = (db: Firestore, from: string, to: string) => {
+      const b = writeBatch(db);
+      b.update(doc(db, "pulses", "p1", "features", from), { children: [] });
+      b.update(doc(db, "pulses", "p1", "features", to), { children: [sub] });
+      return b.commit();
+    };
+    const childrenOf = async (id: string) => {
+      let out: unknown;
+      await seed(async (db) => { out = (await getDoc(doc(db, "pulses", "p1", "features", id))).data()?.children; });
+      return out;
+    };
+
+    it("an editor may move a subtask between any two tasks", async () => {
+      await seedMoveFixture();
+      await assertSucceeds(move(dbAs("ed", "ed@example.com"), "f_led", "f_other"));
+      expect(await childrenOf("f_other")).toEqual([sub]);
+    });
+
+    it("a Task Lead may move between two tasks they lead", async () => {
+      await seedMoveFixture();
+      await assertSucceeds(move(dbAs("lee", "lee@example.com"), "f_led", "f_led2"));
+    });
+
+    it("a Task Lead moving into a task they don't lead is refused WHOLE — the source keeps it", async () => {
+      await seedMoveFixture();
+      await assertFails(move(dbAs("lee", "lee@example.com"), "f_led", "f_other"));
+      expect(await childrenOf("f_led")).toEqual([sub]);
+      expect(await childrenOf("f_other")).toBeUndefined();
+    });
+  });
+
   const beatCaps = { readScope: "beat", editScope: "none", editEpics: false, editResources: false, editConfig: false, comment: true, invite: false, manageMembers: false, deletePulse: false };
 
   async function seedBeatFixture() {

@@ -2,6 +2,10 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { Icon } from "@/components/shared/Icon";
 import type { Epic, Feature, GraphConfig } from "@/types";
 import { usePulseStore, DEFAULT_EPIC_NAME } from "@/stores/pulseStore";
+import { useSubtaskDragStore } from "@/stores/subtaskDragStore";
+import { showToast } from "@/stores/undoStore";
+import { beginSubtaskDrag } from "@/components/shared/subtaskDrag";
+import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/subtaskDrop";
 import { useTaskCascade } from "@/hooks/useTaskCascade";
 import { useT } from "@/i18n";
 import { orderForPainting } from "@/domain/taskCascade";
@@ -192,6 +196,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   ref,
 ) {
   const coarse = useCoarsePointer();
+  // Live subtask drag (Subtask-Move-Spec §4): which row is lifted, and where it
+  // would land. Read here, not owned here — the drag may have started in the
+  // Details panel.
+  const subtaskDrag = useSubtaskDragStore((s) => s.drag);
+  const subtaskTarget = useSubtaskDragStore((s) => (s.drag ? s.target : null));
   const epics = usePulseStore((s) => s.epics);
   const t = useT();
   const features = usePulseStore((s) => s.features);
@@ -1361,7 +1370,10 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               const height = epicsShrunk ? 26 : boxHeight(box, graph);
               const unassigned = !box.resources || box.resources.length === 0;
               const selected = selectedId === box.id;
-              const dragOver = dragOverBoxId === box.id;
+              // Accepts a dropped subtask: the same gate as moving the box.
+              const subtaskDroppable = canEditFeature(box) && box.status !== "done";
+              const subtaskSlot = subtaskTarget?.taskId === box.id ? subtaskTarget.slot : null;
+              const dragOver = dragOverBoxId === box.id || (subtaskSlot != null && !expanded);
               // `matchOf`, not a fifth copy of the predicate. This block used to
               // recompute the whole thing inline, which is how the just-added
               // exemption came to work in compact mode and not here: the
@@ -1405,6 +1417,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                 <div
                   key={box.id}
                   {...{ [FEATURE_ATTR]: box.id }}
+                  {...(subtaskDroppable ? { [DROP_ATTR]: box.id, [DROP_COUNT_ATTR]: (box.children || []).length } : {})}
                   // Glide to a new lane when a neighbour's move or resize
                   // repacks the layout. The box being dragged is the exception,
                   // where a transition reads as lag rather than as motion — but
@@ -1423,7 +1436,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                   }
                   onPointerDown={(e) => startBoxInteraction(box, e)}
                   onContextMenu={(e) => e.preventDefault()}
-                  onPointerEnter={(e) => { if (!coarse && showHover && !dragId && !isPanning) setHoverCard({ x: e.clientX, y: e.clientY, box }); }}
+                  onPointerEnter={(e) => { if (!coarse && showHover && !dragId && !isPanning && !subtaskDrag) setHoverCard({ x: e.clientX, y: e.clientY, box }); }}
                   onPointerLeave={() => { if (!coarse) setHoverCard((h) => (h && h.box.id === box.id ? null : h)); }}
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1549,11 +1562,38 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     </div>
                   ) : (
                     <div className="px-2 py-1" style={{ overflow: "hidden" }}>
-                      {box.children!.map((c) => {
+                      {box.children!.map((c, i, all) => {
                         const cm = statusMetaInCycle(c.status, box, pulse);
                         const resp = c.resources?.[0] ? resourceById[c.resources[0]] : null;
+                        const lifted = subtaskDrag?.fromId === box.id && subtaskDrag.subtaskId === c.id;
+                        const line = subtaskSlot === i ? "inset 0 2px 0 #EE7240" : subtaskSlot === all.length && i === all.length - 1 ? "inset 0 -2px 0 #EE7240" : undefined;
+                        // Grips on the selected box only (SM7), like the side
+                        // resize grips. Sized in screen pixels, capped at the row.
+                        const grip = Math.min(27, 16 / viewZoom);
                         return (
-                          <div key={c.id} className="flex items-center gap-1.5" style={{ height: 27, borderBottom: "1px solid rgba(15,23,42,0.05)" }}>
+                          <div
+                            key={c.id}
+                            {...{ [ROW_ATTR]: i, [ROW_TASK_ATTR]: box.id }}
+                            className="flex items-center gap-1.5"
+                            style={{ height: 27, borderBottom: "1px solid rgba(15,23,42,0.05)", boxShadow: line, opacity: lifted ? 0.4 : 1 }}
+                          >
+                            {selected && subtaskDroppable && (
+                              <span
+                                role="button"
+                                aria-label={t("canvas.dragSubtask")}
+                                title={t("canvas.dragSubtask")}
+                                onPointerDown={(e) => beginSubtaskDrag(e, { fromId: box.id, subtaskId: c.id, fromIndex: i, title: c.title }, (toId) => {
+                                  const to = usePulseStore.getState().features.find((f) => f.id === toId);
+                                  showToast(t("details.subtaskMoved", { title: c.title, task: to?.title || t("common.untitledTask") }));
+                                })}
+                                className="flex items-center justify-center"
+                                // Above the side resize handle, which overlaps
+                                // the row's left edge and is later in the DOM.
+                                style={{ position: "relative", zIndex: 4, width: grip, height: grip, marginLeft: -4, flexShrink: 0, cursor: "grab", touchAction: "none", color: "#94A3B8" }}
+                              >
+                                <Icon name="drag_indicator" size={grip} />
+                              </span>
+                            )}
                             <span style={{ width: 7, height: 7, borderRadius: "50%", background: cm.border, flexShrink: 0 }} />
                             <span className="text-xs truncate flex-1" title={c.title} style={{ color: "#334155" }}>{c.title}</span>
                             {resp ? (

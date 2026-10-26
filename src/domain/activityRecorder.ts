@@ -6,6 +6,7 @@ import { usePulseStore } from "@/stores/pulseStore";
 import { logActivity, newActivityId } from "@/services/firestore/activity";
 import { allStatusesOf } from "./constants";
 import { fmtMoney } from "./costs";
+import { subtaskMoveOf } from "./subtaskMove";
 
 // Translates an undo-engine command (Undo-Spec DocOp) into one durable activity
 // entry (Changelog-Spec.md §4.4) and appends it. Installed once at app start via
@@ -167,7 +168,10 @@ function buildEntry(cmd: UndoCommand): ActivityEntry | null {
   if (!firebaseUser) return null; // can't attribute → don't log
 
   const kind = primary.kind;
-  const deltas = [...deltasOf(meaningful), ...(kind === "feature" ? assignmentDeltas(meaningful) : [])];
+  const move = subtaskMoveOf(meaningful);
+  const deltas = move
+    ? [{ key: "subtask", before: entityNameOf("feature", move.fromId, meaningful.find((o) => o.id === move.fromId)!), after: entityNameOf("feature", move.toId, meaningful.find((o) => o.id === move.toId)!) }]
+    : [...deltasOf(meaningful), ...(kind === "feature" ? assignmentDeltas(meaningful) : [])];
   const changedKeys = [...new Set(deltas.map((d) => d.key))];
 
   return {
@@ -180,10 +184,13 @@ function buildEntry(cmd: UndoCommand): ActivityEntry | null {
     entityId: primary.id,
     entityName: entityNameOf(kind, primary.id, primary),
     verb: verbOf(kind, primary),
-    summary: cmd.label,
+    summary: move ? `Moved subtask "${move.title}"` : cmd.label,
     changedKeys: changedKeys.length ? changedKeys : undefined,
     deltas: deltas.length ? deltas : undefined,
-    scopeUids: scopeUidsFor(kind, primary.id, primary),
+    // A move concerns both tasks, so whoever sees either may see the line.
+    scopeUids: move
+      ? [...new Set(meaningful.flatMap((o) => scopeUidsFor("feature", o.id, o) ?? []))]
+      : scopeUidsFor(kind, primary.id, primary),
     source: "client",
     clientKey: `${cmd.ts}:${primary.id}:${verbOf(kind, primary)}`,
   };

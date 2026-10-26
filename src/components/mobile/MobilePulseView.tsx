@@ -10,6 +10,8 @@ import { NotificationsBell } from "@/components/notifications/NotificationsBell"
 import { todayIndex } from "@/domain/dateUtils";
 import type { Feature, Pulse, PulseRole } from "@/types";
 import { DetailsTab } from "@/components/leftPanel/DetailsTab";
+import { StoreToasts } from "@/components/shared/StoreToasts";
+import { SubtaskDragGhost } from "@/components/shared/subtaskDrag";
 import { TeamTab } from "@/components/leftPanel/TeamTab";
 import { ActivityTab } from "@/components/leftPanel/ActivityTab";
 import { CollaboratorsDialog } from "@/components/dashboard/CollaboratorsDialog";
@@ -185,6 +187,7 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, myRole, uid, o
             <DetailsTab
               feature={selected}
               canEdit={canEditFeature(selected)}
+              canEditTarget={canEditFeature}
               onClose={() => setSelectedId(null)}
               onDuplicate={async () => {
                 const newId = await duplicateFeature(selected.id);
@@ -225,6 +228,10 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, myRole, uid, o
           </div>
         </div>
       )}
+
+      {/* Above the 52px tab bar / task footer, clear of the gesture area. */}
+      <StoreToasts bottom="calc(64px + env(safe-area-inset-bottom))" />
+      <SubtaskDragGhost />
 
       {showHelp && <HelpDrawer onClose={() => setShowHelp(false)} placement="fullScreen" />}
 
