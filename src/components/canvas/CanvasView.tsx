@@ -6,6 +6,7 @@ import { useSubtaskDragStore } from "@/stores/subtaskDragStore";
 import { showToast } from "@/stores/undoStore";
 import { beginSubtaskDrag } from "@/components/shared/subtaskDrag";
 import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/subtaskDrop";
+import { useFullTextTip } from "@/components/shared/useFullTextTip";
 import { useTaskCascade } from "@/hooks/useTaskCascade";
 import { useT } from "@/i18n";
 import { orderForPainting } from "@/domain/taskCascade";
@@ -1595,7 +1596,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                               </span>
                             )}
                             <span style={{ width: 7, height: 7, borderRadius: "50%", background: cm.border, flexShrink: 0 }} />
-                            <span className="text-xs truncate flex-1" title={c.title} style={{ color: "#334155" }}>{c.title}</span>
+                            <SubtaskRowTitle text={c.title} />
                             {resp ? (
                               <ResourceBadge resourceId={resp.id} size={16} title={resp.name} />
                             ) : (
@@ -1718,3 +1719,17 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     </div>
   );
 });
+
+/** A subtask's title on an expanded box. Rows are narrow and truncate, so the
+ * full title shows on hover — through `useFullTextTip`, not the browser's
+ * `title` attribute it replaces, which waits about a second and cannot be
+ * styled. On touch, the full title is in the Details panel, one tap away. */
+function SubtaskRowTitle({ text }: { text: string }) {
+  const { handlers, tip } = useFullTextTip(text);
+  return (
+    <>
+      <span className="text-xs truncate flex-1" {...handlers} style={{ color: "#334155" }}>{text}</span>
+      {tip}
+    </>
+  );
+}

@@ -644,7 +644,7 @@ function SubtaskMoveScene() {
       epics: [{ id: "e1", name: "Launch", color: "#8B5CF6", y0: 0, y1: 520 } as Epic],
       features: [
         task("A", 20, t0, [st("a1", "Write brief"), st("a2", "Draft copy"), st("a3", "Review copy")]),
-        task("B", 20, t0 + 12, [st("b1", "Pick fonts"), st("b2", "Hero image")]),
+        task("B", 20, t0 + 12, [st("b1", "Pick fonts"), st("b2", "Hero image for the landing page, approved by legal")]),
         task("C", 200, t0, [st("c1", "Set up DNS")], { collapsed: true }),
         task("D", 200, t0 + 12, [st("d1", "Old item")], { status: "done" }),
       ],

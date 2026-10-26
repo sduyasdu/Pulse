@@ -31,6 +31,7 @@ import { beginSubtaskDrag } from "@/components/shared/subtaskDrag";
 import { useSubtaskDragStore } from "@/stores/subtaskDragStore";
 import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/subtaskDrop";
 import { showToast } from "@/stores/undoStore";
+import { useFullTextTip } from "@/components/shared/useFullTextTip";
 
 interface DetailsTabProps {
   feature: Feature;
@@ -795,14 +796,20 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
 
 function SubtaskTitleInput({ title, disabled, done, onCommit }: { title: string; disabled: boolean; done?: boolean; onCommit: (v: string) => void }) {
   const [local, onChange] = useDebouncedText(title, onCommit);
+  // The field is narrow and a long title is clipped mid-word; show it whole.
+  const { handlers, tip } = useFullTextTip(local);
   return (
-    <input
-      value={local}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      className="text-xs font-medium flex-1 bg-transparent"
-      style={{ border: "none", outline: "none", color: done ? "#94A3B8" : "#334155", textDecoration: done ? "line-through" : "none", minWidth: 0 }}
-    />
+    <>
+      <input
+        value={local}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        {...handlers}
+        className="text-xs font-medium flex-1 bg-transparent"
+        style={{ border: "none", outline: "none", color: done ? "#94A3B8" : "#334155", textDecoration: done ? "line-through" : "none", minWidth: 0 }}
+      />
+      {tip}
+    </>
   );
 }
 

@@ -236,6 +236,20 @@ console.log("\n7. Keyboard reorder");
 // 8. The picker.
 console.log("\n8. Move-to-task picker");
 {
+  {
+    const LONG = "Hero image for the landing page, approved by legal";
+    const inp = await evaluate(`(() => { const el = [...document.querySelectorAll('[data-probe="panel"] input')].find((n) => n.value === ${JSON.stringify(LONG)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 10), y: Math.round(r.top + r.height / 2) }; })()`);
+    if (inp) {
+      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [inp] });
+      await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await settle(300);
+      const t = await evaluate(`[...document.querySelectorAll('[role="tooltip"]')].map((n) => n.textContent).join("|")`);
+      assert(t === LONG, `on touch, tapping the title field shows it whole (${t})`);
+      await shot("9-touch-tip");
+      await evaluate("document.activeElement && document.activeElement.blur()");
+      await settle(100);
+    } else assert(false, "the long-titled subtask is in the panel at phone width");
+  }
   const btn = await need(`[data-probe="panel"] [data-subtask-row="0"] button[aria-haspopup="dialog"]`);
   if (btn) {
     await send("Input.dispatchMouseEvent", { type: "mousePressed", x: btn.x, y: btn.y, button: "left", clickCount: 1, buttons: 1 });
@@ -255,6 +269,41 @@ console.log("\n8. Move-to-task picker");
     assert(JSON.stringify(k.C) === '["c1","a3","b1"]', `appended to the picked task (${JSON.stringify(k.C)})`);
     void c;
   }
+}
+
+// 10 (run before the phone step, at desktop width). The full title on hover.
+console.log("\n10. Full subtask title on hover");
+{
+  const LONG = "Hero image for the landing page, approved by legal";
+  const hoverAt = async (pt) => {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 700, buttons: 0 });
+    await settle(100);
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: pt.x, y: pt.y, buttons: 0 });
+    await settle(450);
+    return evaluate(`[...document.querySelectorAll('[role="tooltip"]')].map((n) => n.textContent).join("|")`);
+  };
+  const owner = Object.entries(await kids()).find(([, ids]) => ids.includes("b2"))?.[0];
+  await evaluate(`window.__select(${JSON.stringify(owner)})`);
+  await settle(300);
+  const span = await evaluate(`(() => { const el = [...document.querySelectorAll('[data-feature-id] span')].find((n) => n.textContent === ${JSON.stringify(LONG)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 10), y: Math.round(r.top + r.height / 2), clipped: el.scrollWidth > el.clientWidth }; })()`);
+  assert(span && span.clipped, `the long title is truncated on the canvas row (${JSON.stringify(span)})`);
+  if (span) {
+    const t = await hoverAt(span);
+    assert(t === LONG, `hovering the canvas row shows it whole (${t})`);
+    await shot("10-canvas-tip");
+  }
+  const input = await evaluate(`(() => { const el = [...document.querySelectorAll('[data-probe="panel"] input')].find((n) => n.value === ${JSON.stringify(LONG)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 10), y: Math.round(r.top + r.height / 2) }; })()`);
+  assert(!!input, "the panel shows the same subtask");
+  if (input) {
+    const t = await hoverAt(input);
+    assert(t === LONG, `hovering the panel's title field shows it whole (${t})`);
+    await shot("10-panel-tip");
+  }
+  const short = await evaluate(`(() => { const el = [...document.querySelectorAll('[data-feature-id] span')].find((n) => n.textContent === "Old item"); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 5), y: Math.round(r.top + r.height / 2) }; })()`);
+  assert((await hoverAt(short)) === "", "a title that fits gets no tip");
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 700, buttons: 0 });
+  await settle(100);
+  assert((await evaluate(`document.querySelectorAll('[role="tooltip"]').length`)) === 0, "and the tip goes when the pointer leaves");
 }
 
 // 9. Phone width, touch input: the picker is a bottom sheet, and a finger on
