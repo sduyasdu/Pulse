@@ -1,6 +1,6 @@
 # Beats — Moving & Reordering Subtasks Specification
 
-Status: **Decisions confirmed (SM1–SM15) — building** (owner, 2026-10-26). SM2,
+Status: **Built** (2026-10-26) · decisions confirmed SM1–SM15 (owner, 2026-10-26). SM2,
 SM7 and SM8 were answered explicitly; the other product calls (SM1, SM3, SM6,
 SM12) were accepted as recommended, and the technical ones stand as written. · Scope:
 three ways to change where a subtask lives — a **Move to task** button on each
@@ -87,10 +87,10 @@ the target (SM2). Undo is the normal undo (§6).
   carries `touch-action: none`, so the rest of the row still scrolls the panel on
   a phone and text in the title stays selectable on desktop. A 4px move threshold
   separates a drag from a tap.
-- While dragging: the row lifts (shadow, follows the pointer vertically), a 2px
-  insertion line marks the drop slot, the panel auto-scrolls within 40px of its
-  top/bottom edge. Expanded rows drag as their header only (body collapses for the
-  duration and restores on drop).
+- While dragging: the row dims in place and a ghost of it follows the pointer
+  (§4.1), a 2px insertion line marks the drop slot, the panel auto-scrolls within
+  40px of its top/bottom edge. An expanded row's body hides for the duration and
+  returns on drop.
 - **Escape**, or releasing anywhere that is neither the list nor an eligible
   canvas box (§4.2), cancels — nothing is written.
 - **Keyboard:** the grip is a focusable button; `↑`/`↓` while focused move the
@@ -147,6 +147,9 @@ the drag can only reorder; cross-task there is the button.
   a grip on every row of every box is noise, and hover-reveal fails on touch.
   Grips are sized in screen pixels like `resizeHandleSizes`, so they do not shrink
   with zoom.
+- The grip sits above the side resize handle (`z-index`), which overlaps the
+  row's left edge and is later in the DOM; resizing stays available along the
+  rest of the edge.
 - The grip's `pointerdown` stops propagation, so it never starts the box `move`
   drag (`startDrag`, `CanvasView.tsx:899`). It works on touch without the
   long-press that box drags need, because the grip is a dedicated target.
@@ -224,11 +227,24 @@ source task and gain the target. That is correct, and needs no client code.
   `recordMany("Move subtask", pulseId, [patchOp(from…), patchOp(to…)])`
   (`src/stores/undoStore.ts:194`) — so a single undo puts it back on the source in
   its old slot. A reorder is `recordSingle("Reorder subtasks", …)`.
-- **Activity:** `verbOf` already maps a `children` change to `subtask`
-  (`src/domain/activityRecorder.ts:87`), so each task gets an entry. Add summaries
-  that name the move: *moved "Draft copy" to Landing page* on the source,
-  *moved "Draft copy" from Hero* on the target, *reordered subtasks* for a reorder
-  — instead of a generic subtask edit.
+- **Undo order.** Undo replays a command's ops in reverse and redo in order, one
+  write at a time (`undoStore.ts` `applyCommand`) — not batched. So the move
+  records the **target op first**: undo then restores the source before
+  emptying the target, and redo fills the target before emptying the source. A
+  half-failed undo or redo leaves the subtask in both tasks (visible, fixable),
+  never in neither.
+- **Activity:** one command makes one entry, on the target task (its op is
+  first). `subtaskMoveOf` (`src/domain/subtaskMove.ts`) recognises a move from
+  the two ops themselves and the recorder then writes the summary
+  *Moved subtask "Draft copy"* with a single `subtask: Hero → Landing page`
+  delta, instead of a generic subtask edit whose responsible would read as both
+  assigned and unassigned. Its `scopeUids` are the union of both tasks', so a
+  My-Beat Viewer of either sees it. A reorder is the generic
+  *Reorder subtasks*.
+- **Toasts on phones.** The undo toast and the failed-write banner lived inline
+  in `PulsePage`, which the phone view never reaches — so on a phone a refused
+  write said nothing. Both now live in `StoreToasts`
+  (`src/components/shared/StoreToasts.tsx`), mounted by both layouts.
 
 ## 7. Permissions
 
@@ -251,11 +267,11 @@ Done source or target, archived Beat, plan read-only lock: all already fold into
 ## 8. i18n
 
 New keys, in all six languages (`src/i18n/{en,es,pt,fr,de,it}.ts`):
-`details.moveSubtask`, `details.moveSubtaskSearch`, `details.moveSubtaskEmpty`,
+`details.moveSubtask`, `details.moveSubtaskTitle` (`{title}`), `details.moveSubtaskSearch`, `details.moveSubtaskEmpty`,
 `details.moveSubtaskStatusChange` (`{status}`), `details.subtaskMoved`
 (`{title}`, `{task}`), `details.dragToReorder`,
-`details.subtaskPosition` (`{n}`, `{total}`), `canvas.dragSubtask`, and the three
-activity summaries.
+`details.subtaskPosition` (`{n}`, `{total}`), `canvas.dragSubtask`. Activity
+summaries stay English, like every other entry's label.
 
 ## 9. Testing
 
@@ -271,6 +287,17 @@ activity summaries.
   unled one **denied and neither doc changed**; move into a done task by the
   client is still allowed by rules (the done lock is UI-only — note it, don't
   tighten it here).
+- **`src/domain/subtaskDrop.test.ts`** — row midpoint split, append over a
+  container, an ineligible task resolves to nothing, slot → index after
+  removal, the two no-op slots.
+- **`npm run test:subtasks`** (`build/layoutProbe/subtaskMove.check.mjs`) — the
+  real panel and canvas in headless Chrome, driven by CDP pointer and touch
+  events: panel reorder; panel → canvas box with the ghost and insertion line
+  checked mid-drag; selected-box grip → collapsed box, box itself unmoved; a
+  done box refuses; Escape cancels; a drop at 60% zoom; keyboard reorder and its
+  announcement; the picker's list and pick; at 390px a finger drag on the grip
+  reorders without scrolling the panel, and the picker is a bottom sheet with
+  48px rows. Screenshots in `.probe-shots/subtaskMove-*.png`.
 - **Visual, on the target surfaces** — desktop Details panel and canvas (mouse),
   canvas on a touch device, Details panel at phone width: grip starts a drag
   without scrolling the panel; the rest of the row still scrolls; the box `move`
