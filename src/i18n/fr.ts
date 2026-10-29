@@ -541,6 +541,7 @@ export const fr: Dict = {
   "toolbar.viewCanvas": "canevas",
   "toolbar.viewBoard": "tableau",
   "toolbar.effortScale": "Échelle d'effort",
+  "toolbar.settings": "Paramètres du Beat",
   "toolbar.effortScaleTitle": "Réglages de l'échelle Graph Effort",
   "toolbar.effortScaleHeading": "ÉCHELLE GRAPH EFFORT",
   "toolbar.pixelsPerStep": "pixels par palier",

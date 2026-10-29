@@ -78,8 +78,8 @@ function ToolbarScene({ pulseName }: { pulseName: string }) {
       onInvite={noop}
       commentsOpen={false}
       onToggleComments={noop}
-      presence={<div style={{ width: 84, height: 28 }} />}
-      notifications={<div style={{ width: 32, height: 32 }} />}
+      presence={<div style={{ width: 72, height: 24 }} />}
+      notifications={<div style={{ width: 26, height: 26 }} />}
       viewMode="canvas"
       setViewMode={noop}
       viewZoom={1}

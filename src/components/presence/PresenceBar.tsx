@@ -65,7 +65,11 @@ function PresenceAvatar({ p, photo, size, ring, className }: { p: PresenceEntry;
 /** Avatar stack of who else is viewing this Pulse right now. Hovering (pointer
  * devices) highlights it; clicking toggles a list of names — the tap-reachable
  * equivalent of the hover, so who's present is available on touch too. */
-export function PresenceBar({ pulseId, uid, email, dark, size = 22 }: { pulseId?: string; uid?: string; email: string; dark?: boolean; size?: number }) {
+/** `growLeft`: for a bar pinned at the left end of a right-aligned cluster (the
+ * toolbar). The first viewer sits nearest the cluster and each later one, then
+ * the "+N" overflow, is added on the left — so the stack grows away from the
+ * buttons instead of every arrival reshuffling the badges already there. */
+export function PresenceBar({ pulseId, uid, email, dark, size = 22, growLeft }: { pulseId?: string; uid?: string; email: string; dark?: boolean; size?: number; growLeft?: boolean }) {
   const entries = usePresence(pulseId, uid, email);
   const members = usePulseStore((s) => s.members);
   const others = entries.filter((p) => p.uid !== uid);
@@ -75,6 +79,11 @@ export function PresenceBar({ pulseId, uid, email, dark, size = 22 }: { pulseId?
   const ring = dark ? "#123359" : "#FFFFFF";
   // A viewer's avatar (denormalized onto their membership doc), if they've set one.
   const photoOf = (u: string) => members.find((m) => m.uid === u)?.photoURL ?? null;
+  const overflow = others.length > shown.length && (
+    <span className="presence-avatar mono flex items-center justify-center" style={{ width: size, height: size, borderRadius: "50%", background: dark ? "#1B3A63" : "#E2E8F0", color: dark ? "#F0A875" : "#475569", fontSize: Math.max(8, Math.round(size * 0.36)), fontWeight: 700, border: `2px solid ${ring}`, flexShrink: 0 }}>
+      +{others.length - shown.length}
+    </span>
+  );
   return (
     <div className="relative">
       <button
@@ -84,14 +93,11 @@ export function PresenceBar({ pulseId, uid, email, dark, size = 22 }: { pulseId?
         title={`${others.length} other${others.length === 1 ? "" : "s"} viewing — click for names`}
         aria-label={`${others.length} other${others.length === 1 ? "" : "s"} viewing`}
       >
-        {shown.map((p) => (
+        {growLeft && overflow}
+        {(growLeft ? [...shown].reverse() : shown).map((p) => (
           <PresenceAvatar key={p.uid} p={p} photo={photoOf(p.uid)} size={size} ring={ring} className="presence-avatar" />
         ))}
-        {others.length > shown.length && (
-          <span className="presence-avatar mono flex items-center justify-center" style={{ width: size, height: size, borderRadius: "50%", background: dark ? "#1B3A63" : "#E2E8F0", color: dark ? "#F0A875" : "#475569", fontSize: Math.max(8, Math.round(size * 0.36)), fontWeight: 700, border: `2px solid ${ring}`, flexShrink: 0 }}>
-            +{others.length - shown.length}
-          </span>
-        )}
+        {!growLeft && overflow}
       </button>
       {open && (
         <>

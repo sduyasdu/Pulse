@@ -547,6 +547,7 @@ export const en = {
   "toolbar.viewCanvas": "canvas",
   "toolbar.viewBoard": "board",
   "toolbar.effortScale": "Effort scale",
+  "toolbar.settings": "Beat settings",
   "toolbar.effortScaleTitle": "Graph Effort scale settings",
   "toolbar.effortScaleHeading": "GRAPH EFFORT SCALE",
   "toolbar.pixelsPerStep": "pixels per step",

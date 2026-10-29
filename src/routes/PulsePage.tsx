@@ -22,7 +22,7 @@ import { effectiveEditScope, pulseLock } from "@/domain/pulseLock";
 import { useT } from "@/i18n";
 import type { Feature } from "@/types";
 import { ArchivedBanner } from "@/components/shared/ArchivedBanner";
-import { Toolbar } from "@/components/canvas/Toolbar";
+import { Toolbar, ICON_BTN } from "@/components/canvas/Toolbar";
 import { CanvasView, todayMarginFor, type CanvasViewHandle } from "@/components/canvas/CanvasView";
 import { KanbanView } from "@/components/kanban/KanbanView";
 import { PresenceBar } from "@/components/presence/PresenceBar";
@@ -613,8 +613,8 @@ export function PulsePage() {
         onInvite={() => setShowInvite(true)}
         commentsOpen={commentsOpen}
         onToggleComments={() => { setCommentsOpen((v) => !v); if (!commentsOpen) setHelpOpen(false); }}
-        presence={<PresenceBar pulseId={pulseId} uid={uid} email={firebaseUser?.email ?? ""} dark size={28} />}
-        notifications={<NotificationsBell pulseId={pulseId} uid={uid} onOpenTask={handleSelect} dark size={32} alert={overLimitAlert} />}
+        presence={<PresenceBar pulseId={pulseId} uid={uid} email={firebaseUser?.email ?? ""} dark size={24} growLeft />}
+        notifications={<NotificationsBell pulseId={pulseId} uid={uid} onOpenTask={handleSelect} dark size={ICON_BTN} alert={overLimitAlert} />}
         viewMode={viewMode}
         setViewMode={setViewMode}
         viewZoom={viewZoom}

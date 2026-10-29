@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { GraphConfig } from "@/types";
 import type { Density } from "@/domain/constants";
@@ -12,6 +12,11 @@ import { Icon } from "@/components/shared/Icon";
 import { BeatsLockup } from "@/components/shared/Logo";
 import { ConnectionStatus } from "@/components/shared/ConnectionStatus";
 import { CycleEditorDialog } from "@/components/shared/CycleEditorDialog";
+
+/** The top row's square icon buttons — help, settings, comments, and the bell
+ * (passed `size={ICON_BTN}` by PulsePage) — one size so the cluster lines up. */
+export const ICON_BTN = 26;
+const iconBtn: React.CSSProperties = { width: ICON_BTN, height: ICON_BTN, flexShrink: 0 };
 
 interface ToolbarProps {
   pulseName: string;
@@ -139,7 +144,6 @@ export function Toolbar({
   onToggleHelp,
 }: ToolbarProps) {
   const t = useT();
-  const [showGraphSettings, setShowGraphSettings] = useState(false);
   const [editCycles, setEditCycles] = useState(false);
   const [name, onNameChange] = useDebouncedText(pulseName, onRenamePulse, 600);
   const densityLabel: Record<Density, string> = {
@@ -243,77 +247,52 @@ export function Toolbar({
           ))}
         </div>
         <div className="flex-1" />
-        {/* Status, not a control — so it sits with the right-hand cluster but
-            ahead of the buttons, and stays the same size in both states. */}
-        <ConnectionStatus uid={uid} />
-        <button
-          onClick={onToggleHelp}
-          title={t("help.open")}
-          aria-label={t("help.open")}
-          aria-expanded={helpOpen}
-          className="flex items-center justify-center rounded"
-          style={{ width: 26, height: 26, flexShrink: 0, background: helpOpen ? "#EE7240" : "#1B3A63", color: helpOpen ? "#0A1428" : "#EE7240", border: "1px solid " + (helpOpen ? "#EE7240" : "#24406B") }}
-        >
-          <Icon name="help" size={14} />
-        </button>
-        {/* CY9: cycles govern the canvas, the board, the mobile list and the
-            reports, so the control sits with the other Beat-wide settings
-            rather than in the board header where it started — from there it was
-            reachable only from one of the four views it governs.
-            A distinct glyph, not a second `settings` gear: two identical gears
-            side by side say nothing about which is which. */}
-        {canEdit && (
-          <button onClick={() => setEditCycles(true)} title={t("cycle.manageTitle")} className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold" style={{ flexShrink: 0, background: "#1B3A63", color: "#EE7240", border: "1px solid #24406B", whiteSpace: "nowrap" }}>
-            <Icon name="conversion_path" size={13} /> {t("cycle.title")}
+        {/* The right-hand cluster, read right to left: bell, comments,
+            settings, help, connection, then whoever else is here. Presence is
+            last so it is the one that grows — each new viewer adds a badge on
+            its left edge, and nothing to its right moves. */}
+        <div className="flex items-center gap-2" style={{ flexShrink: 0 }}>
+          {presence}
+          {/* Status, not a control — so it sits ahead of the buttons, and
+              stays the same size in both states. */}
+          <ConnectionStatus uid={uid} />
+          <button
+            onClick={onToggleHelp}
+            title={t("help.open")}
+            aria-label={t("help.open")}
+            aria-expanded={helpOpen}
+            className="flex items-center justify-center rounded"
+            style={{ ...iconBtn, background: helpOpen ? "#EE7240" : "#1B3A63", color: helpOpen ? "#0A1428" : "#EE7240", border: "1px solid " + (helpOpen ? "#EE7240" : "#24406B") }}
+          >
+            <Icon name="help" size={15} />
           </button>
-        )}
-        {editCycles && <CycleEditorDialog onClose={() => setEditCycles(false)} />}
-        {canEdit && (
-          <div className="relative" style={{ flexShrink: 0 }}>
-            <button onClick={() => setShowGraphSettings((v) => !v)} title={t("toolbar.effortScaleTitle")} className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold" style={{ background: showGraphSettings ? "#EE7240" : "#1B3A63", color: showGraphSettings ? "#0A1428" : "#EE7240", border: "1px solid " + (showGraphSettings ? "#EE7240" : "#24406B"), whiteSpace: "nowrap" }}>
-              <Icon name="settings" size={13} /> {t("toolbar.effortScale")}
-            </button>
-            {showGraphSettings && (
-              <div className="absolute z-50 mt-1 rounded-lg p-3" style={{ top: "100%", right: 0, width: 230, background: "#FFFFFF", border: "1px solid #E2DFD9", boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
-                <div className="mono text-xs font-semibold mb-2" style={{ color: "#1F2330" }}>{t("toolbar.effortScaleHeading")}</div>
-                <label className="block mb-2">
-                  <span className="mono" style={{ fontSize: 10, color: "#64748B" }}>{t("toolbar.pixelsPerStep")}</span>
-                  <input
-                    type="number"
-                    min="6"
-                    max="60"
-                    step="1"
-                    value={graph.stepPx}
-                    onChange={(e) => onSetGraphConfig(clamp(parseInt(e.target.value || "16", 10), 6, 60), graph.workPerStep)}
-                    className="w-full text-sm border rounded px-2 py-1 mt-0.5"
-                    style={{ borderColor: "#E2DFD9", color: "#1F2330" }}
-                  />
-                </label>
-                <label className="block">
-                  <span className="mono" style={{ fontSize: 10, color: "#64748B" }}>{t("toolbar.workUnitsPerStep")}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="40"
-                    step="1"
-                    value={graph.workPerStep}
-                    onChange={(e) => onSetGraphConfig(graph.stepPx, clamp(parseInt(e.target.value || "1", 10), 1, 40))}
-                    className="w-full text-sm border rounded px-2 py-1 mt-0.5"
-                    style={{ borderColor: "#E2DFD9", color: "#1F2330" }}
-                  />
-                </label>
-                <div className="mono mt-2" style={{ fontSize: 9, color: "#94A3B8" }}>
-                  {t(graph.workPerStep > 1 ? "toolbar.effortScaleNoteOther" : "toolbar.effortScaleNoteOne", { px: graph.stepPx, n: graph.workPerStep })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+          {/* One gear for the Beat-wide settings — cycles (CY9: they govern
+              every view, so they live here rather than in the board header)
+              and the effort scale. Both are editor-only, so the gear is too:
+              a menu of nothing would be a dead button for viewers. */}
+          {canEdit && (
+            <SettingsMenu
+              onEditCycles={() => setEditCycles(true)}
+              graph={graph}
+              onSetGraphConfig={onSetGraphConfig}
+            />
+          )}
+          {editCycles && <CycleEditorDialog onClose={() => setEditCycles(false)} />}
+          <button
+            onClick={onToggleComments}
+            title={t("toolbar.comments")}
+            aria-label={t("toolbar.comments")}
+            aria-expanded={commentsOpen}
+            className="flex items-center justify-center rounded"
+            style={{ ...iconBtn, background: commentsOpen ? "#EE7240" : "#1B3A63", color: commentsOpen ? "#0A1428" : "#EE7240", border: "1px solid " + (commentsOpen ? "#EE7240" : "#24406B") }}
+          >
+            <Icon name="forum" size={15} />
+          </button>
+          {notifications}
+        </div>
       </div>
 
       <div className="flex items-center gap-2 px-4" style={{ minHeight: 44, paddingTop: 5, paddingBottom: 5 }}>
-        {/* Editing controls — wrap within their own flex-1 area so the
-            collaboration cluster can stay pinned to the far right. */}
         <div className="flex flex-wrap items-center gap-1.5 flex-1" style={{ minWidth: 0 }}>
         {canEdit && viewMode === "canvas" && (
           <div className="flex items-center gap-1.5" style={{ borderRight: "1px solid #24406B", paddingRight: 6, marginRight: 2 }}>
@@ -429,21 +408,116 @@ export function Toolbar({
         )}
         </div>
 
-        {/* Collaboration cluster — pinned to the far right of the row, in order:
-            presence badges, comments toggle, notifications bell. */}
-        <div className="flex items-center gap-2.5 flex-shrink-0" style={{ borderLeft: "1px solid #24406B", paddingLeft: 10 }}>
-          {presence}
-          <button
-            onClick={onToggleComments}
-            title={t("toolbar.comments")}
-            className="flex items-center justify-center rounded-lg"
-            style={{ width: 32, height: 32, background: commentsOpen ? "#EE7240" : "#1B3A63", color: commentsOpen ? "#0A1428" : "#EE7240", border: "1px solid " + (commentsOpen ? "#EE7240" : "#24406B") }}
-          >
-            <Icon name="forum" size={19} />
-          </button>
-          {notifications}
-        </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The settings gear: a menu of the Beat-wide settings. Cycles opens its dialog;
+ * Effort scale is a submenu, unfolding its two fields in place, since they are
+ * small enough not to need a dialog of their own.
+ */
+function SettingsMenu({ onEditCycles, graph, onSetGraphConfig }: {
+  onEditCycles: () => void;
+  graph: GraphConfig;
+  onSetGraphConfig: (stepPx: number, workPerStep: number) => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [effortOpen, setEffortOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    setOpen((v) => !v);
+    setEffortOpen(false);
+  };
+
+  return (
+    <div ref={ref} className="relative" style={{ flexShrink: 0 }}>
+      <button
+        onClick={toggle}
+        title={t("toolbar.settings")}
+        aria-label={t("toolbar.settings")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex items-center justify-center rounded"
+        style={{ ...iconBtn, background: open ? "#EE7240" : "#1B3A63", color: open ? "#0A1428" : "#EE7240", border: "1px solid " + (open ? "#EE7240" : "#24406B") }}
+      >
+        <Icon name="settings" size={15} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute z-50 mt-1 rounded-lg py-1" style={{ top: "100%", right: 0, width: 240, background: "#FFFFFF", border: "1px solid #E2DFD9", boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }}>
+          <button
+            role="menuitem"
+            onClick={() => { setOpen(false); onEditCycles(); }}
+            title={t("cycle.manageTitle")}
+            className="hoverable--row flex w-full items-center gap-2 px-3 text-left text-xs font-semibold"
+            style={{ minHeight: 34, color: "#1F2330" }}
+          >
+            <Icon name="conversion_path" size={15} style={{ color: "#EE7240" }} /> {t("cycle.title")}
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => setEffortOpen((v) => !v)}
+            title={t("toolbar.effortScaleTitle")}
+            aria-expanded={effortOpen}
+            className="hoverable--row flex w-full items-center gap-2 px-3 text-left text-xs font-semibold"
+            style={{ minHeight: 34, color: "#1F2330" }}
+          >
+            <Icon name="height" size={15} style={{ color: "#EE7240" }} />
+            <span className="flex-1">{t("toolbar.effortScale")}</span>
+            <Icon name={effortOpen ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={15} style={{ color: "#94A3B8" }} />
+          </button>
+          {effortOpen && (
+            <div className="px-3 pt-1 pb-2" style={{ borderTop: "1px solid #F1F5F9" }}>
+              <label className="block mb-2 mt-1">
+                <span className="mono" style={{ fontSize: 10, color: "#64748B" }}>{t("toolbar.pixelsPerStep")}</span>
+                <input
+                  type="number"
+                  min="6"
+                  max="60"
+                  step="1"
+                  value={graph.stepPx}
+                  onChange={(e) => onSetGraphConfig(clamp(parseInt(e.target.value || "16", 10), 6, 60), graph.workPerStep)}
+                  className="w-full text-sm border rounded px-2 py-1 mt-0.5"
+                  style={{ borderColor: "#E2DFD9", color: "#1F2330" }}
+                />
+              </label>
+              <label className="block">
+                <span className="mono" style={{ fontSize: 10, color: "#64748B" }}>{t("toolbar.workUnitsPerStep")}</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="40"
+                  step="1"
+                  value={graph.workPerStep}
+                  onChange={(e) => onSetGraphConfig(graph.stepPx, clamp(parseInt(e.target.value || "1", 10), 1, 40))}
+                  className="w-full text-sm border rounded px-2 py-1 mt-0.5"
+                  style={{ borderColor: "#E2DFD9", color: "#1F2330" }}
+                />
+              </label>
+              <div className="mono mt-2" style={{ fontSize: 9, color: "#94A3B8" }}>
+                {t(graph.workPerStep > 1 ? "toolbar.effortScaleNoteOther" : "toolbar.effortScaleNoteOne", { px: graph.stepPx, n: graph.workPerStep })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
