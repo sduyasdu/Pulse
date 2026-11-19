@@ -16,7 +16,7 @@ import {
 } from "@/domain/graphEffort";
 import { dayIndexFromDateInputValue, fmtDate, toDateInputValue, todayIndex } from "@/domain/dateUtils";
 import { LABEL_COLORS, colorForName, statusesForTask, statusMetaOf, cyclesOf, cycleOfTask, DONE_STATUS_ID } from "@/domain/constants";
-import { cycleChangeEffect } from "@/domain/cycleBoard";
+import { cycleChangeEffect, remapSubtasksToCycle } from "@/domain/cycleBoard";
 import { labelOf, translateStatuses } from "@/domain/seedLabels";
 import { Attachments } from "@/components/shared/Attachments";
 import { RichTextEditor } from "@/components/shared/RichTextEditor";
@@ -144,7 +144,11 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
       });
       if (!ok) return;
     }
-    void patchFeature(feature.id, { cycleId: targetId });
+    // Subtasks follow the parent's cycle, so any holding a stage the target
+    // lacks move with it, in the SAME write as cycleId: two writes would leave
+    // a moment where the subtask reads as an unknown stage (grey badge).
+    const children = remapSubtasksToCycle(feature.children, target);
+    void patchFeature(feature.id, children !== feature.children ? { cycleId: targetId, children } : { cycleId: targetId });
   };
 
   const [expandedSubs, setExpandedSubs] = useState<Record<string, boolean>>({});

@@ -8,6 +8,7 @@ import { confirmAt } from "@/stores/confirmStore";
 import { useT } from "@/i18n";
 import { cyclesOf, cycleOfTask, DONE_STATUS_ID } from "@/domain/constants";
 import { epicCycleApply } from "@/domain/cycleTemplate";
+import { remapSubtasksToCycle } from "@/domain/cycleBoard";
 import type { Cycle } from "@/types";
 
 interface EpicsTabProps {
@@ -115,7 +116,9 @@ export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, select
     const impact = epicCycleApply(applyFor.epicId, applyFor.cycle, features, defaultCycleId, DONE_STATUS_ID);
     setApplyFor(null);
     for (const f of impact.moving) {
-      await patchFeature(f.id, { cycleId: applyFor.cycle.id });
+      // Subtasks move with the task, in the same write (see DetailsTab.changeCycle).
+      const children = remapSubtasksToCycle(f.children, applyFor.cycle);
+      await patchFeature(f.id, children !== f.children ? { cycleId: applyFor.cycle.id, children } : { cycleId: applyFor.cycle.id });
     }
   };
 

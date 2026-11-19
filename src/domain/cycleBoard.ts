@@ -304,3 +304,36 @@ export function cycleChangeEffect(
     orphanedStatus: blocked || keepsStatus ? null : task.status,
   };
 }
+
+/**
+ * A task's subtasks, re-pointed at another cycle.
+ *
+ * A subtask stores only a status id and follows its parent's cycle (CY10), so
+ * when the parent changes cycle every subtask whose id the target does not
+ * define is left holding a stage that does not exist there: the badge goes
+ * grey and a native `<select>` matches no option. The parent keeps such an id
+ * deliberately (CY2b names it and shows it in an "unmapped" column), but a
+ * subtask has no such column and no confirmation, so it is moved instead —
+ * the same rule a subtask follows when moved to another task (SM12,
+ * `statusAfterMove`): keep the id if the target defines it, `done` always
+ * stays `done` (CY5), anything else starts at the target's first stage.
+ *
+ * Returns the SAME array when nothing changes, so a caller can write
+ * `children` only when there is something to write.
+ */
+export function remapSubtasksToCycle<T extends { status: string }>(
+  children: T[] | undefined,
+  target: Cycle,
+): T[] | undefined {
+  if (!children || children.length === 0) return children;
+  const known = new Set(target.statuses.map((s) => s.id));
+  const first = target.statuses[0]?.id;
+  if (!first) return children;
+  let changed = false;
+  const next = children.map((c) => {
+    if (c.status === DONE_STATUS_ID || known.has(c.status)) return c;
+    changed = true;
+    return { ...c, status: first };
+  });
+  return changed ? next : children;
+}
