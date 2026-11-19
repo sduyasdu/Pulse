@@ -9,7 +9,7 @@ import { PresenceBar } from "@/components/presence/PresenceBar";
 import { NotificationsBell } from "@/components/notifications/NotificationsBell";
 import { todayIndex } from "@/domain/dateUtils";
 import type { Feature, Pulse, PulseRole } from "@/types";
-import { DetailsTab } from "@/components/leftPanel/DetailsTab";
+import { DetailsTab, type TaskAccess } from "@/components/leftPanel/DetailsTab";
 import { StoreToasts } from "@/components/shared/StoreToasts";
 import { SubtaskDragGhost } from "@/components/shared/subtaskDrag";
 import { TeamTab } from "@/components/leftPanel/TeamTab";
@@ -27,8 +27,10 @@ import { useT } from "@/i18n";
 interface MobilePulseViewProps {
   pulse: Pulse | null;
   canEdit: boolean;
-  /** Per-feature edit gate (Task Lead edits only tasks they lead). */
+  /** Per-feature edit gate (a Scoped Editor edits what they lead, own or co-own). */
   canEditFeature: (f: Feature) => boolean;
+  /** What else the caller may do to a task (Ownership-Spec §3). */
+  taskAccess?: (f: Feature) => TaskAccess;
   myRole: PulseRole;
   uid: string;
   onUnarchive: () => void;
@@ -36,7 +38,7 @@ interface MobilePulseViewProps {
 
 type Tab = "tasks" | "team" | "activity";
 
-export function MobilePulseView({ pulse, canEdit, canEditFeature, myRole, uid, onUnarchive }: MobilePulseViewProps) {
+export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, myRole, uid, onUnarchive }: MobilePulseViewProps) {
   const t = useT();
   const TABS: { id: Tab; label: string; icon: string }[] = [
     { id: "tasks", label: t("mobile.tasks"), icon: "checklist" },
@@ -188,6 +190,7 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, myRole, uid, o
               feature={selected}
               canEdit={canEditFeature(selected)}
               canEditTarget={canEditFeature}
+              access={taskAccess?.(selected)}
               onClose={() => setSelectedId(null)}
               onDuplicate={async () => {
                 const newId = await duplicateFeature(selected.id);

@@ -67,7 +67,8 @@ export const help: HelpDoc = {
         { term: "% allocation", text: "Per person, per task, in the Details tab. 50% means half their day." },
         { term: "Capacity", text: "A person's occupation limit, set in the Capacity tab. Load above it shows red." },
         { term: "Assignment panel", text: "The bottom panel: one row per person, time-aligned with the canvas." },
-        { term: "★ lead", text: "Marks who leads a task. A Task Lead can edit the tasks they lead." },
+        { term: "★ lead", text: "Marks who leads a task. A Scoped Editor can edit the tasks they lead." },
+        { term: "Co-owners", text: "People who share a task or an epic. An epic also has one Owner. A Scoped Editor can edit what they co-own — for an epic, every task in it. Naming someone gives them nothing their sharing role doesn't." },
       ],
     },
     {
@@ -128,7 +129,7 @@ export const help: HelpDoc = {
         { term: "Owner / Editor", text: "Owner manages people and settings; Editor changes everything else." },
         { term: "Full Viewer", text: "Reads the whole Beat and can comment, but can't change anything." },
         { term: "My-To-Do Viewer", text: "Sees only the tasks their own resource is assigned to." },
-        { term: "Task Lead", text: "Edits just the tasks they lead, reads the rest." },
+        { term: "Scoped Editor", text: "Edits the tasks they lead or co-own, and everything inside the epics they own or co-own. Reads the rest." },
         { term: "Comments", text: "On any task, with @ to mention a person or link a task." },
         { term: "Activity", text: "A durable log of who changed what, and when." },
         { term: "Hide", text: "Moves a Beat off your own dashboard. Nobody else notices, and nothing else changes." },

@@ -352,7 +352,8 @@ export const DEFAULT_GRAPH_CONFIG: GraphConfig = { stepPx: 16, workPerStep: 1 };
  *  editor: edits everything §3–§6 covers.
  *  fullViewer: read-only on the whole Pulse (may comment).
  *  myBeatViewer: read-only, only tasks their linked resource is on.
- *  taskLead: edits only the tasks they lead; reads the rest.
+ *  taskLead: "Scoped Editor" — edits the tasks they lead or co-own and every
+ *    task in an epic they own or co-own; reads the rest (Ownership-Spec OW1).
  *  custom: capabilities set explicitly (see `PulseMember.caps`).
  *  "viewer" is the LEGACY value for fullViewer — read as fullViewer everywhere
  *  (see domain/permissions `canonicalRole`); still the stored value until the
@@ -360,7 +361,7 @@ export const DEFAULT_GRAPH_CONFIG: GraphConfig = { stepPx: 16, workPerStep: 1 };
 export type PulseRole = "owner" | "editor" | "fullViewer" | "myBeatViewer" | "taskLead" | "custom" | "viewer";
 
 export type ReadScope = "all" | "beat"; // "beat" = only features where the member's linked uid ∈ assignedUids
-export type EditScope = "none" | "lead" | "all"; // "lead" = only features where leadUid == the member's uid
+export type EditScope = "none" | "lead" | "all"; // "lead" = only what the member leads, owns or co-owns (Ownership-Spec §3)
 
 /** A member's materialized permission bundle (Permissions-Spec §3.2). Firestore
  * rules read these values directly once enforcement ships. Absent on legacy
@@ -606,6 +607,14 @@ export interface Epic {
    * (see `isNewEpic`). Absent on epics created before that existed, which
    * therefore read as never recoloured. */
   initialColor?: string | null;
+  /** Ownership (Ownership-Spec §2): resource ids, written by the client. A
+   * Scoped Editor named here may edit the epic and everything in it (OW4). */
+  owner?: string | null;
+  coOwners?: string[];
+  /** Server-owned (SF1): the linked uids of `owner` / `coOwners`, which the
+   * rules read. Never written by a client. */
+  ownerUid?: string | null;
+  coOwnerUids?: string[];
 }
 
 export interface Subtask {
@@ -662,6 +671,11 @@ export interface Feature {
   // enforce the My-Beat (read) and Task Lead (write) scopes.
   assignedUids?: string[];
   leadUid?: string | null;
+  /** Co-owners (Ownership-Spec §2): resource ids, written by the client. A
+   * Scoped Editor named here may edit this task (OW2). */
+  coOwners?: string[];
+  /** Server-owned (SF1): linked uids of `coOwners`, read by the rules. */
+  coOwnerUids?: string[];
 }
 
 // ---------------------------------------------------------------------------

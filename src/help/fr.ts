@@ -70,7 +70,8 @@ export const help: HelpDoc = {
         { term: "% d'allocation", text: "Par personne et par tâche, dans l'onglet Détails. 50 % correspond à une demi-journée." },
         { term: "Capacité", text: "La limite d'occupation d'une personne, définie dans l'onglet Capacité. Au-delà, l'affichage passe au rouge." },
         { term: "Panneau d'affectation", text: "Le panneau du bas : une ligne par personne, alignée dans le temps avec le canevas." },
-        { term: "★ référent", text: "Indique qui pilote une tâche. Un Référent de tâche peut modifier les tâches qu'il pilote." },
+        { term: "★ référent", text: "Indique qui pilote une tâche. Un Scoped Editor peut modifier les tâches qu'il pilote." },
+        { term: "Co-responsables", text: "Les personnes qui partagent une tâche ou un epic. Un epic a aussi un Responsable. Un Scoped Editor peut modifier ce qu'il co-gère — pour un epic, toutes ses tâches. Être nommé ne donne rien que son rôle ne donne pas." },
       ],
     },
     {
@@ -131,7 +132,7 @@ export const help: HelpDoc = {
         { term: "Propriétaire / Éditeur", text: "Le propriétaire gère les personnes et les réglages ; l'éditeur modifie tout le reste." },
         { term: "Lecteur complet", text: "Lit tout le Beat et peut commenter, mais ne peut rien modifier." },
         { term: "Lecteur de son périmètre", text: "Ne voit que les tâches auxquelles sa propre ressource est affectée." },
-        { term: "Référent de tâche", text: "Modifie uniquement les tâches qu'il pilote et lit le reste." },
+        { term: "Scoped Editor", text: "Modifie les tâches qu'il dirige ou co-gère, et tout ce qui se trouve dans les epics dont il est responsable ou co-responsable. Lit le reste." },
         { term: "Commentaires", text: "Sur n'importe quelle tâche, avec @ pour mentionner une personne ou lier une tâche." },
         { term: "Activité", text: "Un journal durable de qui a changé quoi, et quand." },
         { term: "Masquer", text: "Retire un Beat de votre propre tableau de bord. Personne d'autre ne le remarque et rien d'autre ne change." },

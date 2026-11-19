@@ -70,7 +70,8 @@ export const help: HelpDoc = {
         { term: "% de alocação", text: "Por pessoa e por tarefa, na aba Detalhes. 50% é meio expediente." },
         { term: "Capacidade", text: "O limite de ocupação da pessoa, definido na aba Capacidade. Acima disso aparece em vermelho." },
         { term: "Painel de atribuição", text: "O painel inferior: uma linha por pessoa, alinhada no tempo com o canvas." },
-        { term: "★ líder", text: "Marca quem lidera a tarefa. Um Líder de Tarefa pode editar as tarefas que lidera." },
+        { term: "★ líder", text: "Marca quem lidera a tarefa. Um Scoped Editor pode editar as tarefas que lidera." },
+        { term: "Corresponsáveis", text: "Pessoas que compartilham uma tarefa ou um epic. Um epic tem também um Responsável. Um Scoped Editor pode editar o que corresponde a ele; num epic, todas as suas tarefas. Nomear alguém não dá nada que o papel dele não dê." },
       ],
     },
     {
@@ -131,7 +132,7 @@ export const help: HelpDoc = {
         { term: "Proprietário / Editor", text: "O proprietário gerencia pessoas e configurações; o editor muda todo o resto." },
         { term: "Leitor completo", text: "Lê o Beat inteiro e pode comentar, mas não pode mudar nada." },
         { term: "Leitor do próprio beat", text: "Vê apenas as tarefas às quais o próprio recurso está atribuído." },
-        { term: "Líder de Tarefa", text: "Edita só as tarefas que lidera e lê o restante." },
+        { term: "Scoped Editor", text: "Edita as tarefas que lidera ou das quais é corresponsável, e tudo dentro dos epics dos quais é responsável ou corresponsável. Lê o restante." },
         { term: "Comentários", text: "Em qualquer tarefa, com @ para mencionar uma pessoa ou vincular uma tarefa." },
         { term: "Atividade", text: "Um registro durável de quem mudou o quê, e quando." },
         { term: "Ocultar", text: "Tira um Beat do seu próprio painel. Ninguém mais percebe e nada mais muda." },

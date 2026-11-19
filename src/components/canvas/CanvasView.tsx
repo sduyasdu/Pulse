@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { resolveDropEpic } from "../../domain/dropEpic";
 import { Icon } from "@/components/shared/Icon";
 import type { Epic, Feature, GraphConfig } from "@/types";
 import { usePulseStore, DEFAULT_EPIC_NAME } from "@/stores/pulseStore";
@@ -127,7 +128,10 @@ export interface CanvasViewHandle {
   resetView: () => void;
   centerOnToday: () => void;
   centerOnDay: (day: number) => void;
-  addTaskAtCenter: () => Promise<string>;
+  /** With `epicId`, the task is created inside that epic, placed at `baseY`
+   * (its band) instead of the viewport centre — how a Scoped Editor adds work
+   * to an epic they own (Ownership-Spec §5). */
+  addTaskAtCenter: (opts?: { epicId?: string; baseY?: number }) => Promise<string>;
   addEpicAtCenter: () => Promise<string>;
   /** Vertical scroll, for remembering where the reader was. Horizontal position
    * is `offsetX`, which the page already owns. */
@@ -143,6 +147,8 @@ function matchesResourceFilter(box: { resources?: string[]; children?: { resourc
 }
 
 interface CanvasViewProps {
+  /** May this task be re-homed into that epic (Ownership-Spec OW6)? Absent = always. */
+  canMoveToEpic?: (f: Feature, epicId: string | null) => boolean;
   graph: GraphConfig;
   density: Density;
   scale: number;
@@ -184,16 +190,19 @@ interface CanvasViewProps {
    * defaults to today). */
   referenceDay: number;
   canEdit: boolean;
-  /** Per-feature edit gate (Task Lead can edit only tasks they lead); `canEdit`
-   * stays the Pulse-wide gate for adding/epics. */
+  /** Per-feature edit gate (a Scoped Editor edits what they lead, own or co-own
+   * — Ownership-Spec §3); `canEdit` stays the Pulse-wide gate for adding/epics. */
   canEditFeature: (f: Feature) => boolean;
+  /** Per-epic edit gate (Ownership-Spec §3): rename and resize a band. Absent =
+   * `canEdit` for every epic. Deleting an epic stays `canEdit` (OW7). */
+  canEditEpic?: (epicId: string) => boolean;
   onTimelineBoundsChange?: (bounds: { startDay: number; endDay: number; dayWidth: number }) => void;
 }
 
 type DragKind = "move" | "resize-left" | "resize-right" | "resize-effort";
 
 export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function CanvasView(
-  { graph, density, scale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, canEdit, canEditFeature, onTimelineBoundsChange },
+  { graph, density, scale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, canEdit, canEditFeature, canEditEpic, canMoveToEpic, onTimelineBoundsChange },
   ref,
 ) {
   const coarse = useCoarsePointer();
@@ -473,8 +482,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
    * drag is in flight. Not `latestViewRef`, which is assigned above where
    * `compactFilterActive` is defined and cannot carry it.
    */
+  const epicEditable = (id: string) => (canEditEpic ? canEditEpic(id) : canEdit);
   const dragCtxRef = useRef({ compactFilterActive, canEdit, graph });
   dragCtxRef.current = { compactFilterActive, canEdit, graph };
+  const canMoveToEpicRef = useRef(canMoveToEpic);
+  canMoveToEpicRef.current = canMoveToEpic;
 
   const displayFeatures = useMemo(
     () => {
@@ -690,10 +702,24 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
           // never test as being anywhere else.
           const { epics: latestEpics, features: latestFeatures, graph: latestGraph, epicsShrunk: latestShrunk } = latestViewRef.current;
           const bandsExcludingThis = epicBandsFor(latestEpics, latestFeatures.filter((f) => f.id !== d.id), latestGraph, { shrunk: latestShrunk });
-          const epicId = epicAtBox(bandsExcludingThis, nx + d.orig.duration / 2, ny + boxHeight(d.orig, latestGraph) / 2);
-          patch = { x: nx, y: ny, epicId };
-          const epName = epicId ? (bandsExcludingThis.find((ep) => ep.id === epicId)?.name ?? "") : "no epic";
-          setDimHint({ x: e.clientX, y: e.clientY, text: `${span} · → ${epName}` });
+          const hitEpicId = epicAtBox(bandsExcludingThis, nx + d.orig.duration / 2, ny + boxHeight(d.orig, latestGraph) / 2);
+          // A Scoped Editor may not drop a task somewhere that takes it out of
+          // their reach (OW6): keep the current epic, move x/y only.
+          const check = canMoveToEpicRef.current;
+          const { epicId, blocked } = resolveDropEpic(
+            d.orig.epicId,
+            hitEpicId,
+            !check || check(d.orig, hitEpicId),
+          );
+          if (blocked) {
+            patch = { x: nx, y: ny };
+            const curName = epicBandsRef.current.find((ep) => ep.id === d.orig.epicId)?.name ?? "";
+            setDimHint({ x: e.clientX, y: e.clientY, text: `${span} · ${curName} · can't move here` });
+          } else {
+            patch = { x: nx, y: ny, epicId };
+            const epName = epicId ? (bandsExcludingThis.find((ep) => ep.id === epicId)?.name ?? "") : "no epic";
+            setDimHint({ x: e.clientX, y: e.clientY, text: `${span} · → ${epName}` });
+          }
         } else {
           // Plain drag of a box that already has an epic: leave epicId
           // untouched and let that epic's band auto-fit-extend to keep
@@ -1021,7 +1047,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   const startEpicResize = (edge: string, band: { id: string; y0: number; y1: number; minX?: number; maxX?: number }, e: React.PointerEvent) => {
     // The compacted bands are view-only positions; resizing would persist the
     // wrong geometry, so it's disabled while compact-filtering.
-    if (!canEdit || compactFilterActive) return;
+    if (!epicEditable(band.id) || compactFilterActive) return;
     e.stopPropagation();
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -1089,11 +1115,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     centerOnDay: (day: number) => {
       setOffsetX(todayMargin() / viewZoom - dayWidth * day);
     },
-    addTaskAtCenter: async () => {
+    addTaskAtCenter: async (opts) => {
       const cont = containerRef.current;
       const scrollTop = cont ? cont.scrollTop : 0;
       const visH = cont ? cont.clientHeight : 400;
-      const baseY = Math.max(10, Math.round((scrollTop + visH / 2) / viewZoom) - 40);
+      const baseY = opts?.baseY ?? Math.max(10, Math.round((scrollTop + visH / 2) / viewZoom) - 40);
       // New tasks always start at today's date, regardless of where the canvas
       // is currently scrolled horizontally — offset by the cascade so a second
       // add doesn't land on the first and hide it.
@@ -1103,7 +1129,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
       const { slot, dx, y } = nextPlacement(baseY);
       const x = todayIndex() + dx;
       const geom = { x, y, duration: 8, work: 1 };
-      const id = await addFeature({ ...geom, status: "planned", resources: [] });
+      const id = await addFeature({ ...geom, status: "planned", resources: [], ...(opts?.epicId ? { epicId: opts.epicId } : {}) });
       if (id) {
         claim(id, slot, geom);
         // Not awaited: the caller has a `markAdded` and a selection to do, and
@@ -1287,7 +1313,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     <EpicNameInput
                       name={ep.name}
                       color={ep.color}
-                      disabled={!canEdit}
+                      disabled={!epicEditable(ep.id)}
                       onCommit={(name) => void patchEpic(ep.id, { name })}
                     />
                     <span className="mono" style={{ fontSize: 9, color: "#64748B" }}>{ep.count} feat{ep.count === 1 ? "" : "s"}</span>
@@ -1310,7 +1336,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                       </button>
                     )}
                   </div>
-                  {canEdit && (
+                  {epicEditable(ep.id) && (
                     <>
                       <div onPointerDown={(e) => startEpicResize("top", ep, e)} title={t("canvas.resizeTop")} style={{ position: "absolute", top: -4, left: 12, right: 12, height: 8, cursor: "ns-resize", pointerEvents: "auto" }} />
                       <div onPointerDown={(e) => startEpicResize("bottom", ep, e)} title={t("canvas.resizeBottom")} style={{ position: "absolute", bottom: -4, left: 12, right: 12, height: 8, cursor: "ns-resize", pointerEvents: "auto" }} />

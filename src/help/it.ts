@@ -70,7 +70,8 @@ export const help: HelpDoc = {
         { term: "% di allocazione", text: "Per persona e per attività, nella scheda Dettagli. 50% significa mezza giornata." },
         { term: "Capacità", text: "Il limite di occupazione di una persona, impostato nella scheda Capacità. Oltre quello si vede in rosso." },
         { term: "Pannello di assegnazione", text: "Il pannello in basso: una riga per persona, allineata nel tempo con la tela." },
-        { term: "★ responsabile", text: "Indica chi guida un'attività. Un Responsabile di attività può modificare le attività che guida." },
+        { term: "★ responsabile", text: "Indica chi guida un'attività. Uno Scoped Editor può modificare le attività che guida." },
+        { term: "Corresponsabili", text: "Le persone che condividono un'attività o un epic. Un epic ha anche un Responsabile. Uno Scoped Editor può modificare ciò di cui è corresponsabile — per un epic, tutte le sue attività. Essere nominati non dà nulla che il ruolo non dia." },
       ],
     },
     {
@@ -131,7 +132,7 @@ export const help: HelpDoc = {
         { term: "Proprietario / Editor", text: "Il proprietario gestisce persone e impostazioni; l'editor cambia tutto il resto." },
         { term: "Lettore completo", text: "Legge tutto il Beat e può commentare, ma non può modificare nulla." },
         { term: "Lettore del proprio ambito", text: "Vede solo le attività a cui è assegnata la sua risorsa." },
-        { term: "Responsabile di attività", text: "Modifica solo le attività che guida e legge il resto." },
+        { term: "Scoped Editor", text: "Modifica le attività che guida o di cui è corresponsabile, e tutto ciò che sta negli epic di cui è responsabile o corresponsabile. Legge il resto." },
         { term: "Commenti", text: "Su qualunque attività, con @ per menzionare una persona o collegare un'attività." },
         { term: "Attività (log)", text: "Un registro duraturo di chi ha cambiato cosa, e quando." },
         { term: "Nascondi", text: "Toglie un Beat dalla tua bacheca. Nessun altro se ne accorge e non cambia nient'altro." },

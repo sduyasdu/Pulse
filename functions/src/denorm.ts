@@ -9,11 +9,15 @@ import { isSelfMaintainedChange, log, logError } from "./lib/conventions";
 //     any subtask (deduped, sorted; unlinked excluded) → My-Beat read scope.
 //   - Feature.leadUid: the linked uid of the `lead` resource, or null → Task Lead
 //     write scope.
+//   - Feature.coOwnerUids, Epic.ownerUid, Epic.coOwnerUids: the linked uids of
+//     the co-owner / owner resources → the Scoped Editor's reach
+//     (Ownership-Spec §2–§4).
 // Authoritative server copy of the client's interim (src/domain/denorm.ts +
 // pulseStore.reconcileDenorms). Idempotent and loop-safe (§1).
 
 // The keys this function owns — used for loop-avoidance (skip our own writes).
-const DENORM_KEYS = ["assignedUids", "leadUid"] as const;
+const DENORM_KEYS = ["assignedUids", "leadUid", "coOwnerUids"] as const;
+const EPIC_DENORM_KEYS = ["ownerUid", "coOwnerUids"] as const;
 
 type FeatureData = FirebaseFirestore.DocumentData;
 type LinkOf = (resourceId: string) => string | null;
@@ -26,26 +30,54 @@ function referencedResourceIds(feature: FeatureData): string[] {
   const children = Array.isArray(feature.children) ? (feature.children as FeatureData[]) : [];
   const sub = children.flatMap((c) => asStringArray(c?.resources));
   const lead = typeof feature.lead === "string" ? [feature.lead] : [];
-  return [...new Set([...direct, ...sub, ...lead])];
+  return [...new Set([...direct, ...sub, ...lead, ...asStringArray(feature.coOwners)])];
+}
+
+/** Resource ids an epic names (owner + co-owners). */
+function epicResourceIds(epic: FeatureData): string[] {
+  const owner = typeof epic.owner === "string" ? [epic.owner] : [];
+  return [...new Set([...owner, ...asStringArray(epic.coOwners)])];
+}
+
+/** Linked uids of a list of resource ids — deduped, sorted, unlinked dropped. */
+const uidsOf = (ids: string[], linkOf: LinkOf): string[] =>
+  [...new Set(ids.map((rid) => linkOf(rid)).filter((u): u is string => !!u))].sort();
+
+/** Order-independent equality of two uid lists. */
+const sameUids = (a: unknown, b: string[]): boolean => {
+  const cur = asStringArray(a);
+  return cur.length === b.length && cur.every((u) => b.includes(u));
+};
+
+type EpicDenorm = { ownerUid: string | null; coOwnerUids: string[] };
+
+function computeEpicDenorm(epic: FeatureData, linkOf: LinkOf): EpicDenorm {
+  const owner = typeof epic.owner === "string" ? epic.owner : null;
+  return { ownerUid: owner ? linkOf(owner) : null, coOwnerUids: uidsOf(asStringArray(epic.coOwners), linkOf) };
+}
+
+function epicDenormMatches(epic: FeatureData, want: EpicDenorm): boolean {
+  return (epic.ownerUid ?? null) === want.ownerUid && sameUids(epic.coOwnerUids, want.coOwnerUids);
 }
 
 /** Recompute the denorm fields — mirrors `featureDenorm` in src/domain/denorm.ts. */
-function computeDenorm(feature: FeatureData, linkOf: LinkOf): { assignedUids: string[]; leadUid: string | null } {
+type FeatureDenorm = { assignedUids: string[]; leadUid: string | null; coOwnerUids: string[] };
+
+function computeDenorm(feature: FeatureData, linkOf: LinkOf): FeatureDenorm {
   const children = Array.isArray(feature.children) ? (feature.children as FeatureData[]) : [];
   const ids = [...asStringArray(feature.resources), ...children.flatMap((c) => asStringArray(c?.resources))];
   const assignedUids = [...new Set(ids.map((rid) => linkOf(rid)).filter((u): u is string => !!u))].sort();
   const lead = typeof feature.lead === "string" ? feature.lead : null;
   const leadUid = lead ? linkOf(lead) : null;
-  return { assignedUids, leadUid };
+  return { assignedUids, leadUid, coOwnerUids: uidsOf(asStringArray(feature.coOwners), linkOf) };
 }
 
 /** Order-independent equality of a feature's stored denorms vs. the computed ones. */
-function denormMatches(feature: FeatureData, want: { assignedUids: string[]; leadUid: string | null }): boolean {
-  const cur = asStringArray(feature.assignedUids);
+function denormMatches(feature: FeatureData, want: FeatureDenorm): boolean {
   return (
     (feature.leadUid ?? null) === want.leadUid &&
-    cur.length === want.assignedUids.length &&
-    cur.every((u) => want.assignedUids.includes(u))
+    sameUids(feature.assignedUids, want.assignedUids) &&
+    sameUids(feature.coOwnerUids, want.coOwnerUids)
   );
 }
 
@@ -95,6 +127,31 @@ export const onFeatureWriteDenorm = onDocumentWritten("pulses/{pulseId}/features
 });
 
 /**
+ * An epic write → recompute its owner/co-owner uids (Ownership-Spec §2). Same
+ * loop-avoidance and idempotence as the feature trigger.
+ */
+export const onEpicWriteDenorm = onDocumentWritten("pulses/{pulseId}/epics/{epicId}", async (event) => {
+  const after = event.data?.after;
+  if (!after?.exists) return;
+  const before = event.data?.before;
+  const epic = after.data() as FeatureData;
+  if (before?.exists && isSelfMaintainedChange(before.data(), epic, EPIC_DENORM_KEYS)) return;
+
+  const { pulseId, epicId } = event.params;
+  try {
+    const db = getFirestore();
+    const linkOf = await buildLinkOf(db, pulseId, epicResourceIds(epic));
+    const want = computeEpicDenorm(epic, linkOf);
+    if (epicDenormMatches(epic, want)) return;
+    await after.ref.update(want);
+    log("SF1.epic", "denorm updated", { pulseId, epicId, ownerUid: want.ownerUid, coOwners: want.coOwnerUids.length });
+  } catch (err) {
+    logError("SF1.epic", "denorm update failed", err, { pulseId, epicId });
+    throw err;
+  }
+});
+
+/**
  * A resource write → if its `linkedUid` changed (linked / unlinked / deleted),
  * fan out: recompute every feature in the Beat that references this resource.
  * This is the case the client interim can't do atomically (Server-Functions-Spec
@@ -108,8 +165,9 @@ export const onResourceWriteFanout = onDocumentWritten("pulses/{pulseId}/resourc
   const { pulseId, resourceId } = event.params;
   try {
     const db = getFirestore();
-    const [featuresSnap, resourcesSnap] = await Promise.all([
+    const [featuresSnap, epicsSnap, resourcesSnap] = await Promise.all([
       db.collection(`pulses/${pulseId}/features`).get(),
+      db.collection(`pulses/${pulseId}/epics`).get(),
       db.collection(`pulses/${pulseId}/resources`).get(),
     ]);
     const linkMap = new Map<string, string | null>();
@@ -123,6 +181,15 @@ export const onResourceWriteFanout = onDocumentWritten("pulses/{pulseId}/resourc
       if (!featureReferences(feature, resourceId)) continue;
       const want = computeDenorm(feature, linkOf);
       if (denormMatches(feature, want)) continue;
+      batch.update(doc.ref, want);
+      updated++;
+    }
+    // Epics name resources too (owner / co-owners) — same fan-out.
+    for (const doc of epicsSnap.docs) {
+      const epic = doc.data() as FeatureData;
+      if (!epicResourceIds(epic).includes(resourceId)) continue;
+      const want = computeEpicDenorm(epic, linkOf);
+      if (epicDenormMatches(epic, want)) continue;
       batch.update(doc.ref, want);
       updated++;
     }

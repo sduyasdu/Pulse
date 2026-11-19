@@ -168,7 +168,7 @@ service cloud.firestore {
       return canEditPulse(pulseId) && (isPulseActive(pulseId) || pulseRole(pulseId) == 'owner');
     }
     // Granular edit scope (Permissions-Spec §4): 'all' (owner/editor), 'lead'
-    // (Task Lead — only tasks they lead), or 'none'. Derived from the ROLE for
+    // (Scoped Editor, stored 'taskLead' — what they lead, own or co-own: Ownership-Spec §3), or 'none'. Derived from the ROLE for
     // the fixed presets (so a link-joiner can't self-set `caps` to escalate);
     // the materialized `caps` are only consulted for a 'custom' role. Callers
     // MUST guard with isPulseMember first (get() on a missing doc fails).
@@ -199,13 +199,45 @@ service cloud.firestore {
       return m.role == 'owner'
         || (m.role == 'custom' && 'caps' in m && m.caps.get('viewPeopleCost', false) == true);
     }
-    // Does the caller lead this task? Used by the costs block, where a Task
-    // Lead's write scope is defined by the parent feature rather than by the
-    // document being written (Costs-Spec §7). A missing feature reads as
-    // "not led", denying the write.
-    function leadsFeature(pulseId, featureId) {
+    // ---- Scoped Editor reach (Ownership-Spec §3–§4) ----
+    // Stored role `taskLead`, edit scope 'lead'. These say WHAT is in reach;
+    // callers still gate on callerEditScope(pulseId) == 'lead' (OW2: naming
+    // someone grants nothing without the role). The uid fields are written by
+    // SF1 only; a client-forged value can never widen reach, because every
+    // write is first checked against the document's CURRENT state.
+    //
+    // Does the caller own or co-own this epic document?
+    function ownsEpicDoc(d) {
+      return d.get('ownerUid', null) == request.auth.uid
+        || request.auth.uid in d.get('coOwnerUids', []);
+    }
+    // Is this epic id one the caller owns or co-owns? Null / missing → no.
+    function epicScoped(pulseId, epicId) {
+      return epicId is string
+        && exists(/databases/$(database)/documents/pulses/$(pulseId)/epics/$(epicId))
+        && ownsEpicDoc(get(/databases/$(database)/documents/pulses/$(pulseId)/epics/$(epicId)).data);
+    }
+    // Does the caller lead or co-own this task document (task scope)?
+    function taskScoped(d) {
+      return d.get('leadUid', null) == request.auth.uid
+        || request.auth.uid in d.get('coOwnerUids', []);
+    }
+    // Task scope, or epic scope through the task's epic.
+    function featureInScope(pulseId, d) {
+      return taskScoped(d) || epicScoped(pulseId, d.get('epicId', null));
+    }
+    // The cost block's form: a cost's reach is its parent task's (Costs-Spec
+    // §7). A missing feature reads as out of scope, denying the write.
+    function featureInScopeById(pulseId, featureId) {
       return exists(/databases/$(database)/documents/pulses/$(pulseId)/features/$(featureId))
-        && get(/databases/$(database)/documents/pulses/$(pulseId)/features/$(featureId)).data.get('leadUid', null) == request.auth.uid;
+        && featureInScope(pulseId, get(/databases/$(database)/documents/pulses/$(pulseId)/features/$(featureId)).data);
+    }
+    // Who-owns-what keys. Changed only from the level above (OW5).
+    function taskOwnershipKeys() {
+      return ['lead', 'coOwners', 'leadUid', 'coOwnerUids'];
+    }
+    function epicOwnershipKeys() {
+      return ['owner', 'coOwners', 'ownerUid', 'coOwnerUids'];
     }
     // A copy-link self-join is valid when the Pulse has an active `invite` and
     // the membership doc being written carries a joinToken + role matching it.
@@ -565,7 +597,14 @@ service cloud.firestore {
 
       match /epics/{epicId} {
         allow read: if isPulseMember(pulseId);
-        allow create, update: if canWriteContent(pulseId);
+        // Create/delete stay editor-only (OW7). A Scoped Editor who owns or
+        // co-owns the epic may update it, but not who owns it (OW5).
+        allow create: if canWriteContent(pulseId);
+        allow update: if canWriteContent(pulseId)
+          || (isPulseMember(pulseId) && isPulseActive(pulseId)
+              && callerEditScope(pulseId) == 'lead'
+              && ownsEpicDoc(resource.data)
+              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(epicOwnershipKeys()));
         allow delete: if canDeleteContent(pulseId);
       }
 
@@ -577,20 +616,32 @@ service cloud.firestore {
           callerReadScope(pulseId) == 'all'
           || (callerReadScope(pulseId) == 'beat' && request.auth.uid in resource.data.get('assignedUids', []))
         );
-        // Create/delete stay editor-scope. Update is allowed for editors, and
-        // for a Task Lead only on a task they currently lead — and they can't
-        // hand the lead off to escape scope (leadUid pinned). (Permissions-Spec §4.4)
+        // Editors write anything. A Scoped Editor (Ownership-Spec §3):
+        //  - create / delete: only in an epic they own or co-own (OW4);
+        //  - update: in scope before AND after (OW6) — a task they lead or
+        //    co-own, or one in their epic — and, when only task-scoped, without
+        //    touching who leads / co-owns it (OW5).
         // Archived freezes create/update for everyone; delete keeps the owner
-        // exemption so the cascade in deletePulse() still works (§4.4).
-        allow create: if isPulseMember(pulseId) && callerEditScope(pulseId) == 'all'
-          && isPulseActive(pulseId);
-        allow delete: if isPulseMember(pulseId) && callerEditScope(pulseId) == 'all'
-          && (isPulseActive(pulseId) || pulseRole(pulseId) == 'owner');
+        // exemption so the cascade in deletePulse() still works (§4.4) —
+        // owners are scope 'all', so it is untouched here.
+        allow create: if isPulseMember(pulseId) && isPulseActive(pulseId) && (
+          callerEditScope(pulseId) == 'all'
+          || (callerEditScope(pulseId) == 'lead'
+              && epicScoped(pulseId, request.resource.data.get('epicId', null)))
+        );
+        allow delete: if isPulseMember(pulseId)
+          && (isPulseActive(pulseId) || pulseRole(pulseId) == 'owner') && (
+          callerEditScope(pulseId) == 'all'
+          || (callerEditScope(pulseId) == 'lead'
+              && epicScoped(pulseId, resource.data.get('epicId', null)))
+        );
         allow update: if isPulseMember(pulseId) && isPulseActive(pulseId) && (
           callerEditScope(pulseId) == 'all'
           || (callerEditScope(pulseId) == 'lead'
-              && resource.data.get('leadUid', null) == request.auth.uid
-              && request.resource.data.get('leadUid', null) == resource.data.get('leadUid', null))
+              && featureInScope(pulseId, resource.data)
+              && featureInScope(pulseId, request.resource.data)
+              && (epicScoped(pulseId, resource.data.get('epicId', null))
+                  || !request.resource.data.diff(resource.data).affectedKeys().hasAny(taskOwnershipKeys())))
         );
       }
 
@@ -653,30 +704,30 @@ service cloud.firestore {
       // Costs (Costs-Spec.md §7). A cost has no capability of its own — it
       // inherits the gates of the task it hangs off: reads follow the feature
       // read scope via the `scopeUids` denorm, writes follow editScope, so a
-      // Task Lead can log spend on a task they lead. As with features, a
+      // Scoped Editor can log spend on a task in their reach. As with features, a
       // 'beat' caller MUST issue the array-contains query on `scopeUids`.
       match /costs/{costId} {
         allow read: if isPulseMember(pulseId) && (
           callerReadScope(pulseId) == 'all'
           || (callerReadScope(pulseId) == 'beat' && request.auth.uid in resource.data.get('scopeUids', []))
         );
-        // featureId is required (CO5) and pinned on update, so a Task Lead
+        // featureId is required (CO5) and pinned on update, so a Scoped Editor
         // can't re-parent a cost onto a task outside their scope.
         allow create: if isPulseMember(pulseId)
           && request.resource.data.featureId is string
           && isPulseActive(pulseId)
           && (callerEditScope(pulseId) == 'all'
-              || (callerEditScope(pulseId) == 'lead' && leadsFeature(pulseId, request.resource.data.featureId)));
+              || (callerEditScope(pulseId) == 'lead' && featureInScopeById(pulseId, request.resource.data.featureId)));
         allow update: if isPulseMember(pulseId)
           && request.resource.data.featureId == resource.data.featureId
           && isPulseActive(pulseId)
           && (callerEditScope(pulseId) == 'all'
-              || (callerEditScope(pulseId) == 'lead' && leadsFeature(pulseId, resource.data.featureId)));
+              || (callerEditScope(pulseId) == 'lead' && featureInScopeById(pulseId, resource.data.featureId)));
         // Owner exemption on delete only — see canDeleteContent().
         allow delete: if isPulseMember(pulseId)
           && (isPulseActive(pulseId) || pulseRole(pulseId) == 'owner')
           && (callerEditScope(pulseId) == 'all'
-              || (callerEditScope(pulseId) == 'lead' && leadsFeature(pulseId, resource.data.featureId)));
+              || (callerEditScope(pulseId) == 'lead' && featureInScopeById(pulseId, resource.data.featureId)));
       }
 
       // Activity log (Changelog-Spec.md) — append-only. Any member may create an

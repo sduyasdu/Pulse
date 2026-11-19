@@ -72,7 +72,8 @@ export const help: HelpDoc = {
         { term: "% Zuteilung", text: "Pro Person und Aufgabe, im Reiter Details. 50 % heißt ein halber Arbeitstag." },
         { term: "Kapazität", text: "Die Auslastungsgrenze einer Person, im Reiter Kapazität. Darüber wird es rot." },
         { term: "Zuweisungs-Panel", text: "Das untere Panel: eine Zeile pro Person, zeitlich zur Arbeitsfläche ausgerichtet." },
-        { term: "★ Leitung", text: "Markiert, wer eine Aufgabe leitet. Eine Aufgabenleitung darf die von ihr geleiteten Aufgaben bearbeiten." },
+        { term: "★ Leitung", text: "Markiert, wer eine Aufgabe leitet. Ein Scoped Editor darf die von ihm geleiteten Aufgaben bearbeiten." },
+        { term: "Mitverantwortliche", text: "Personen, die sich eine Aufgabe oder ein Epic teilen. Ein Epic hat zusätzlich einen Verantwortlichen. Ein Scoped Editor darf bearbeiten, was er mitverantwortet — bei einem Epic jede Aufgabe darin. Die Nennung allein gibt nichts, was die Rolle nicht gibt." },
       ],
     },
     {
@@ -133,7 +134,7 @@ export const help: HelpDoc = {
         { term: "Eigentümer / Editor", text: "Der Eigentümer verwaltet Personen und Einstellungen; der Editor ändert alles andere." },
         { term: "Voller Leser", text: "Liest den ganzen Beat und darf kommentieren, aber nichts ändern." },
         { term: "Leser des eigenen Bereichs", text: "Sieht nur die Aufgaben, denen die eigene Ressource zugewiesen ist." },
-        { term: "Aufgabenleitung", text: "Bearbeitet nur die selbst geleiteten Aufgaben und liest den Rest." },
+        { term: "Scoped Editor", text: "Bearbeitet die Aufgaben, die er leitet oder mitverantwortet, und alles in den Epics, für die er (mit)verantwortlich ist. Liest den Rest." },
         { term: "Kommentare", text: "An jeder Aufgabe, mit @ für die Erwähnung einer Person oder die Verknüpfung einer Aufgabe." },
         { term: "Aktivität", text: "Ein dauerhaftes Protokoll, wer was wann geändert hat." },
         { term: "Ausblenden", text: "Nimmt einen Beat von deinem eigenen Dashboard. Niemand sonst merkt es, sonst ändert sich nichts." },

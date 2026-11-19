@@ -21,6 +21,12 @@ interface KanbanViewProps {
   canEdit: boolean;
   /** Per-feature edit gate (Task Lead edits only tasks they lead). */
   canEditFeature: (f: Feature) => boolean;
+  /** Per-epic rename gate (Ownership-Spec §3). Absent = `canEdit`. */
+  canEditEpic?: (epicId: string) => boolean;
+  /** May this task be re-homed into that epic (Ownership-Spec OW6)? Absent = always. */
+  canMoveToEpic?: (f: Feature, epicId: string | null) => boolean;
+  /** Per-epic add-task gate. Absent = `canEdit`. */
+  canCreateInEpic?: (epicId: string) => boolean;
   featureQuery: string;
   featureStatusFilter: Set<string>;
   epicFilter: Set<string>;
@@ -60,7 +66,7 @@ interface KanbanViewProps {
 const COLUMN_W = 248;
 const COLUMN_GAP = 14;
 
-export function KanbanView({ selectedId, onSelect, canEdit, canEditFeature, featureQuery, featureStatusFilter, epicFilter, cycleFilter, setCycleFilter, collapsedCycles, setCollapsedCycles, filterResource, myResourceIds, alwaysShowIds, onTaskCreated }: KanbanViewProps) {
+export function KanbanView({ selectedId, onSelect, canEdit, canEditFeature, canEditEpic, canMoveToEpic, canCreateInEpic, featureQuery, featureStatusFilter, epicFilter, cycleFilter, setCycleFilter, collapsedCycles, setCollapsedCycles, filterResource, myResourceIds, alwaysShowIds, onTaskCreated }: KanbanViewProps) {
   const t = useT();
   const epics = usePulseStore((s) => s.epics);
   const features = usePulseStore((s) => s.features);
@@ -190,6 +196,8 @@ export function KanbanView({ selectedId, onSelect, canEdit, canEditFeature, feat
     if (f.status !== status) {
       void setFeatureStatus(id, status);
     } else if (epicId !== undefined && (f.epicId ?? null) !== epicId) {
+      // OW6: a destination outside the caller's reach is refused by the rules; skip it quietly.
+      if (canMoveToEpic && !canMoveToEpic(f, epicId)) return;
       void moveFeatureToEpic(id, epicId);
     }
   };
@@ -309,6 +317,8 @@ export function KanbanView({ selectedId, onSelect, canEdit, canEditFeature, feat
                         col={col}
                         canEdit={canEdit}
                         canEditFeature={canEditFeature}
+                        canEditEpic={canEditEpic}
+                        canCreateInEpic={canCreateInEpic}
                         selectedId={selectedId}
                         onSelect={onSelect}
                         graph={graph}
@@ -346,6 +356,8 @@ function Column({
   col,
   canEdit,
   canEditFeature,
+  canEditEpic,
+  canCreateInEpic,
   selectedId,
   onSelect,
   graph,
@@ -369,6 +381,8 @@ function Column({
   col: StatusColumn;
   canEdit: boolean;
   canEditFeature: (f: Feature) => boolean;
+  canEditEpic?: (epicId: string) => boolean;
+  canCreateInEpic?: (epicId: string) => boolean;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   graph: ReturnType<typeof graphConfigOf>;
@@ -451,9 +465,9 @@ function Column({
                 className="flex items-center gap-1.5 mb-1.5 rounded"
                 style={{ background: hexA(g.color || "#94A3B8", 0.16), borderLeft: `3px solid ${g.color || "#94A3B8"}`, padding: "3px 8px" }}
               >
-                <EpicBandName epicId={g.epicId} name={g.name} canEdit={canEdit} onRename={onRenameEpic} />
+                <EpicBandName epicId={g.epicId} name={g.name} canEdit={g.epicId != null && canEditEpic ? canEditEpic(g.epicId) : canEdit} onRename={onRenameEpic} />
                 <span className="mono text-xs flex-shrink-0" style={{ color: "#64748B", marginLeft: "auto" }}>{g.tasks.length}</span>
-                {canEdit && !unmapped && (
+                {!unmapped && (g.epicId != null && canCreateInEpic ? canCreateInEpic(g.epicId) : canEdit) && (
                   <button onClick={(e) => { e.stopPropagation(); onAddTask(g.epicId); }} title={t("kanban.addTaskToEpic")} className="no-press" style={{ color: "#475569", fontSize: 14, lineHeight: 1, flexShrink: 0 }}><Icon name="add" size={16} /></button>
                 )}
               </div>

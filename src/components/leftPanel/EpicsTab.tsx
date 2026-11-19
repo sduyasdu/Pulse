@@ -9,10 +9,18 @@ import { useT } from "@/i18n";
 import { cyclesOf, cycleOfTask, DONE_STATUS_ID } from "@/domain/constants";
 import { epicCycleApply } from "@/domain/cycleTemplate";
 import { remapSubtasksToCycle } from "@/domain/cycleBoard";
-import type { Cycle } from "@/types";
+import type { Cycle, Epic } from "@/types";
+import { CoOwnersField } from "@/components/shared/CoOwnersField";
 
 interface EpicsTabProps {
   canEdit: boolean;
+  /** Per-epic edit gate (Ownership-Spec §3): editors, or a Scoped Editor who
+   * owns or co-owns it. Absent = `canEdit` for every epic. */
+  canEditEpic?: (epic: Epic) => boolean;
+  /** May the caller add a task to this epic (OW4)? Absent = `canEdit`. */
+  canCreateInEpic?: (epicId: string) => boolean;
+  /** Create a task already inside this epic. */
+  onAddTaskToEpic?: (epicId: string) => void;
   /** The canvas's epic filter — the same set the toolbar's Epics dropdown
    * drives, so the two are one control in two places rather than two filters. */
   epicFilter: Set<string>;
@@ -81,9 +89,10 @@ function EpicName({
  * controls over one piece of state, deliberately — a second, tab-local epic
  * filter would silently disagree with the toolbar and with the canvas.
  */
-export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, selectedEpicId, onSelectEpic }: EpicsTabProps) {
+export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpic, epicFilter, setEpicFilter, onAddEpic, selectedEpicId, onSelectEpic }: EpicsTabProps) {
   const t = useT();
   const epics = usePulseStore((s) => s.epics);
+  const resources = usePulseStore((s) => s.resources);
   const features = usePulseStore((s) => s.features);
   const pulse = usePulseStore((s) => s.pulse);
   // `graphConfigOf`, not a literal fallback: a different default here would
@@ -210,6 +219,10 @@ export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, select
       ) : (
         <ul className="flex flex-col gap-1.5">
           {shown.map((ep) => {
+            // The stored epic (bands carry layout, not ownership).
+            const stored = epics.find((e) => e.id === ep.id);
+            const editable = stored ? (canEditEpic ? canEditEpic(stored) : canEdit) : canEdit;
+            const canAddTask = !!onAddTaskToEpic && (canCreateInEpic ? canCreateInEpic(ep.id) : canEdit);
             const filtered = epicFilter.has(ep.id);
             const isNew = isNewEpic(ep, DEFAULT_EPIC_NAME);
             const selected = selectedEpicId === ep.id;
@@ -235,16 +248,16 @@ export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, select
                   {/* Swatch doubles as the colour picker's trigger. Disabled
                       for a viewer, who still sees the colour. */}
                   <button
-                    onClick={() => canEdit && setPaletteFor((cur) => (cur === ep.id ? null : ep.id))}
-                    disabled={!canEdit}
+                    onClick={() => editable && setPaletteFor((cur) => (cur === ep.id ? null : ep.id))}
+                    disabled={!editable}
                     title={t("epics.color")}
                     aria-label={t("epics.color")}
                     className="no-press flex-shrink-0 rounded"
-                    style={{ width: 14, height: 14, background: ep.color, border: "1px solid rgba(15,23,42,0.15)", cursor: canEdit ? "pointer" : "default" }}
+                    style={{ width: 14, height: 14, background: ep.color, border: "1px solid rgba(15,23,42,0.15)", cursor: editable ? "pointer" : "default" }}
                   />
                   <EpicName
                     name={ep.name}
-                    disabled={!canEdit}
+                    disabled={!editable}
                     // Only for one just created: `isNew` is false the moment it
                     // is named, recoloured or given a task, so an epic being
                     // re-selected later never grabs the caret.
@@ -260,6 +273,17 @@ export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, select
                   {/* Always visible, never hover-revealed: on a touch device a
                       hover-only control is unreachable (see the hover-effects
                       skill, and PulseCard's menu for the same decision). */}
+                  {canAddTask && (
+                    <button
+                      onClick={() => onAddTaskToEpic!(ep.id)}
+                      title={t("epics.addTask")}
+                      aria-label={t("epics.addTask")}
+                      className="no-press hoverable flex flex-shrink-0 items-center rounded"
+                      style={{ color: "#94A3B8" }}
+                    >
+                      <Icon name="add" size={14} />
+                    </button>
+                  )}
                   <button
                     onClick={() => toggleFilter(ep.id)}
                     title={filtered ? t("epics.filterOff") : t("epics.filterOn")}
@@ -291,7 +315,7 @@ export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, select
                     is the field being edited, and it governs tasks created
                     here from now on. Existing tasks are the separate question
                     below, and it defaults to leaving them alone. */}
-                {canEdit && cycles.length > 1 && (
+                {editable && cycles.length > 1 && (
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <Icon name="conversion_path" size={12} style={{ color: "#94A3B8", flexShrink: 0 }} />
                     <select
@@ -304,6 +328,38 @@ export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, select
                         <option key={c.id} value={c.id}>{c.name}</option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {/* Ownership-Spec §5 — on the selected epic only, so the list
+                    stays one line per epic. Editors/owners set it; a Scoped
+                    Editor sees it but cannot change it (OW5). */}
+                {selected && stored && (
+                  <div className="mt-2 flex flex-col gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+                    <label className="flex items-center gap-1.5">
+                      <span className="mono w-16 flex-shrink-0 text-[10px]" style={{ color: "#64748B" }}>{t("owners.owner")}</span>
+                      <select
+                        value={stored.owner ?? ""}
+                        disabled={!canEdit}
+                        onChange={(e) => void patchEpic(ep.id, { owner: e.target.value || null })}
+                        className="min-w-0 flex-1 rounded border px-1 py-0.5 text-xs"
+                        style={{ borderColor: stored.owner ? "#F5A524" : "#E2DFD9", background: canEdit ? "#FFFFFF" : "#F8FAFC", color: "#334155" }}
+                      >
+                        <option value="">{t("common.none")}</option>
+                        {resources.map((r) => (
+                          <option key={r.id} value={r.id}>{r.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div>
+                      <span className="mono text-[10px]" style={{ color: "#64748B" }}>{t("owners.coOwners")}</span>
+                      <CoOwnersField
+                        resources={resources}
+                        value={stored.coOwners}
+                        disabled={!canEdit}
+                        onChange={(next) => void patchEpic(ep.id, { coOwners: next })}
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -332,7 +388,7 @@ export function EpicsTab({ canEdit, epicFilter, setEpicFilter, onAddEpic, select
                   );
                 })()}
 
-                {paletteFor === ep.id && canEdit && (
+                {paletteFor === ep.id && editable && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {EPIC_PALETTE.map((c) => (
                       <button

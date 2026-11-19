@@ -57,5 +57,32 @@ d = await waitFor(f1, (x) => !(x.assignedUids || []).includes("u1"), "fan-out re
 assert(eq(d.assignedUids, ["u2"]), "assignedUids = [u2] after r1 unlinked (fan-out)");
 assert((d.leadUid ?? null) === null, "leadUid cleared when lead resource unlinked");
 
+// 5. Ownership-Spec §2: task co-owners → coOwnerUids (unlinked dropped).
+// State now: r1 unlinked, r2 → u2. Add r3 → u3.
+const r3 = db.doc(`pulses/${P}/resources/r3`);
+await r3.set({ id: "r3", name: "Cleo", linkedUid: "u3" });
+await f1.update({ coOwners: ["r3", "r1"] });
+d = await waitFor(f1, (x) => (x.coOwnerUids || []).length === 1, "f1 coOwnerUids");
+assert(eq(d.coOwnerUids, ["u3"]), "coOwnerUids = [u3] (unlinked r1 excluded)");
+assert(!(d.assignedUids || []).includes("u3"), "a co-owner is not thereby assigned (My-Beat read unchanged)");
+
+// 6. Epic owner + co-owners → ownerUid / coOwnerUids.
+const e1 = db.doc(`pulses/${P}/epics/e1`);
+await e1.set({ id: "e1", name: "Epic", color: "#000", y0: 0, y1: 10, owner: "r2", coOwners: ["r3"] });
+let e = await waitFor(e1, (x) => (x.ownerUid ?? null) === "u2" && (x.coOwnerUids || []).length === 1, "e1 denorm");
+assert(e.ownerUid === "u2" && eq(e.coOwnerUids, ["u3"]), "epic ownerUid = u2, coOwnerUids = [u3]");
+
+// 7. Fan-out reaches epics and co-owners: relink r3 → u4.
+await r3.update({ linkedUid: "u4" });
+e = await waitFor(e1, (x) => (x.coOwnerUids || []).includes("u4"), "epic fan-out");
+assert(eq(e.coOwnerUids, ["u4"]), "epic coOwnerUids follow the resource's new link (fan-out)");
+d = await waitFor(f1, (x) => (x.coOwnerUids || []).includes("u4"), "task co-owner fan-out");
+assert(eq(d.coOwnerUids, ["u4"]), "task coOwnerUids follow the resource's new link (fan-out)");
+
+// 8. Clearing the epic owner clears ownerUid.
+await e1.update({ owner: null });
+e = await waitFor(e1, (x) => (x.ownerUid ?? null) === null, "epic owner cleared");
+assert((e.ownerUid ?? null) === null, "ownerUid cleared with the owner");
+
 console.log(failed ? `\n${failed} assertion(s) FAILED` : "\nAll SF1 assertions passed");
 process.exit(failed ? 1 : 0);

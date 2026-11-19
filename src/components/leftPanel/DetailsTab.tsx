@@ -32,6 +32,7 @@ import { useSubtaskDragStore } from "@/stores/subtaskDragStore";
 import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/subtaskDrop";
 import { showToast } from "@/stores/undoStore";
 import { useFullTextTip } from "@/components/shared/useFullTextTip";
+import { CoOwnersField } from "@/components/shared/CoOwnersField";
 
 interface DetailsTabProps {
   feature: Feature;
@@ -44,6 +45,20 @@ interface DetailsTabProps {
   /** May the user write to this other task? Decides where a subtask can be
    * moved (Subtask-Move-Spec SM1). Absent = nowhere, which hides the button. */
   canEditTarget?: (f: Feature) => boolean;
+  /** What the caller may do to this task beyond editing it (Ownership-Spec §3).
+   * Absent = everything `canEdit` allows, which is the editor's answer. */
+  access?: TaskAccess;
+}
+
+/** Ownership-Spec §3, per task: computed by the host from the caller's scope
+ * (domain/permissions), mirrored by firestore.rules. */
+export interface TaskAccess {
+  /** May set who leads / co-owns it (OW5). */
+  changeOwnership: boolean;
+  /** May duplicate or delete it — creating/deleting in its epic (OW4). */
+  createDelete: boolean;
+  /** May move it into this epic (OW6). */
+  moveToEpic: (epicId: string | null) => boolean;
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -76,7 +91,7 @@ const PANEL_ACTION_OFF =
 const PLAN_ON = { background: "#EE7240", color: "#0A1428" } as const;
 const PLAN_OFF = { background: "#F1F5F9", color: "#64748B" } as const;
 
-export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, hideComments, canEditTarget }: DetailsTabProps) {
+export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, hideComments, canEditTarget, access }: DetailsTabProps) {
   // A "done" task is locked: every content field is read-only. Only the status
   // (so it can be reopened) and the duplicate/delete actions stay on the real
   // permission. Reusing the name `canEdit` means all field bindings below pick
@@ -84,6 +99,8 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
   const t = useT();
   const locked = feature.status === "done";
   const canEdit = canEditProp && !locked;
+  const canChangeOwnership = canEdit && (access?.changeOwnership ?? true);
+  const canCreateDelete = canEditProp && (access?.createDelete ?? true);
   const epics = usePulseStore((s) => s.epics);
   const resources = usePulseStore((s) => s.resources);
   const pulse = usePulseStore((s) => s.pulse);
@@ -245,6 +262,7 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
               >
                 <Icon name="keep" size={13} />
               </button>
+              {canCreateDelete && (<>
               <button
                 title={t("details.duplicateTask")}
                 onClick={onDuplicate}
@@ -266,6 +284,7 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
               >
                 <Icon name="delete" size={13} style={{ color: "#9F1D23" }} />
               </button>
+              </>)}
             </div>
           )}
         </div>
@@ -296,9 +315,10 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
             className="mt-1 w-full text-sm border rounded px-2 py-1.5"
             style={{ borderColor: "#E2DFD9" }}
           >
-            <option value="">{t("common.none")}</option>
+            <option value="" disabled={access ? !access.moveToEpic(null) : false}>{t("common.none")}</option>
             {epics.map((ep) => (
-              <option key={ep.id} value={ep.id}>{ep.name}</option>
+              // OW6: an epic the task would fall out of the caller's reach in.
+              <option key={ep.id} value={ep.id} disabled={access && ep.id !== feature.epicId ? !access.moveToEpic(ep.id) : false}>{ep.name}</option>
             ))}
           </select>
         </div>
@@ -306,7 +326,7 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
           <span className="mono text-xs" style={{ color: "#64748B" }}>{t("details.teamLeader")}</span>
           <select
             value={feature.lead || ""}
-            disabled={!canEdit}
+            disabled={!canChangeOwnership}
             onChange={(e) => void patchFeature(feature.id, { lead: e.target.value || null })}
             className="mt-1 w-full text-sm border rounded px-2 py-1.5"
             style={{ borderColor: feature.lead ? "#F5A524" : "#E2DFD9" }}
@@ -318,6 +338,18 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
           </select>
           {(feature.resources || []).length === 0 && <div className="mono text-xs mt-1" style={{ color: "#78859A" }}>{t("details.assignFirst")}</div>}
         </div>
+      </div>
+
+      {/* Ownership-Spec §5. Any resource in the Beat, not only those assigned:
+          co-owning is about who may edit it, not who does the work. */}
+      <div>
+        <span className="mono text-xs" style={{ color: "#64748B" }}>{t("owners.coOwners")}</span>
+        <CoOwnersField
+          resources={resources}
+          value={feature.coOwners}
+          disabled={!canChangeOwnership}
+          onChange={(next) => void patchFeature(feature.id, { coOwners: next })}
+        />
       </div>
 
       <div>
@@ -464,12 +496,12 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
                 </div>
                 {open && (
                   <div className="px-2 pb-2 border-t" style={{ borderColor: "#F1F5F9" }}>
-                    <div className="flex items-center gap-1.5 mt-1.5">
+                    <div className="flex items-center gap-1.5 mt-1.5 min-w-0">
                       <select
                         value={c.status}
                         disabled={!canEdit}
                         onChange={(e) => setSubtaskStatus(c, e.target.value as Subtask["status"])}
-                        className="mono text-xs border rounded px-1 py-0.5 flex-1"
+                        className="mono text-xs border rounded px-1 py-0.5 flex-1 min-w-0 max-w-full"
                         style={{ borderColor: "#E2DFD9" }}
                       >
                         {statuses.map((s) => (
@@ -930,6 +962,7 @@ function StatusSelect({
   return (
     <div className="relative">
       <button
+        type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         // no-press: the global hover scale moves a full-width trigger's edges out from under the cursor between hover and press, so clicks on the arrow/edges were dropped.
@@ -967,7 +1000,6 @@ function StatusSelect({
           </div>
         </>
       )}
-        type="button"
     </div>
   );
 }
@@ -989,6 +1021,7 @@ function ResponsibleSelect({ resources, value, disabled, onChange }: { resources
     <div>
       <div className="flex items-center gap-1">
         <button
+          type="button"
           disabled={disabled}
           onClick={() => setOpen((o) => !o)}
           // no-press: same reason as StatusSelect (full-width trigger; global scale drops edge clicks).
@@ -1026,7 +1059,6 @@ function ResponsibleSelect({ resources, value, disabled, onChange }: { resources
               <span className="text-xs" style={{ color: "#94A3B8" }}>{t("common.none")}</span>
             </button>
             {filtered.map((r) => (
-          type="button"
               <button key={r.id} onClick={() => pick(r.id)} className="flex items-center gap-1.5 w-full px-2 py-1 text-left" style={{ background: r.id === value ? "#FFF7F1" : undefined }}>
                 {badge(r, 16)}
                 <span className="text-xs truncate" style={{ color: "#334155" }}>{r.name}</span>

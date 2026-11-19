@@ -17,10 +17,10 @@ import { isWeekend as isWeekendDay, todayIndex } from "@/domain/dateUtils";
 import { useJustAdded, filterSignatureOf } from "@/hooks/useJustAdded";
 import { statusFilterOptions } from "@/domain/statusFilterOptions";
 import { loadPulseView, savePulseView } from "@/domain/pulseView";
-import { roleMeta, capsOf } from "@/domain/permissions";
+import { roleMeta, capsOf, canEditTaskFor, canEditEpicFor, canCreateInEpicFor, canChangeTaskOwnershipFor, canMoveTaskToEpicFor } from "@/domain/permissions";
 import { effectiveEditScope, pulseLock } from "@/domain/pulseLock";
 import { useT } from "@/i18n";
-import type { Feature } from "@/types";
+import type { Epic, Feature } from "@/types";
 import { ArchivedBanner } from "@/components/shared/ArchivedBanner";
 import { Toolbar, ICON_BTN } from "@/components/canvas/Toolbar";
 import { CanvasView, todayMarginFor, type CanvasViewHandle } from "@/components/canvas/CanvasView";
@@ -36,7 +36,7 @@ import { COSTS_ENABLED } from "@/domain/flags";
 import { HelpDrawer } from "@/components/help/HelpDrawer";
 import { TeamTab } from "@/components/leftPanel/TeamTab";
 import { EpicsTab } from "@/components/leftPanel/EpicsTab";
-import { DetailsTab } from "@/components/leftPanel/DetailsTab";
+import { DetailsTab, type TaskAccess } from "@/components/leftPanel/DetailsTab";
 import { StoreToasts } from "@/components/shared/StoreToasts";
 import { SubtaskDragGhost } from "@/components/shared/subtaskDrag";
 import { ActivityTab } from "@/components/leftPanel/ActivityTab";
@@ -64,6 +64,7 @@ export function PulsePage() {
   const renamePulse = usePulseStore((s) => s.renamePulse);
   const setGraphConfig = usePulseStore((s) => s.setGraphConfig);
   const addEpic = usePulseStore((s) => s.addEpic);
+  const addFeature = usePulseStore((s) => s.addFeature);
   const patchEpic = usePulseStore((s) => s.patchEpic);
   const patchFeature = usePulseStore((s) => s.patchFeature);
   const duplicateFeature = usePulseStore((s) => s.duplicateFeature);
@@ -109,8 +110,9 @@ export function PulsePage() {
   const uid = firebaseUser?.uid;
   const myRole = uid ? roleOf(uid) : null;
   // Capability-based editing: `canEdit` is Pulse-wide edit (editScope 'all' =
-  // owner/editor). A Task Lead (editScope 'lead') can't add/config, but can edit
-  // the tasks they lead — `canEditFeature` gates those per-feature.
+  // owner/editor). A Scoped Editor (editScope 'lead') can't add/config, but can
+  // edit what they lead, own or co-own (Ownership-Spec §3) — `canEditFeature`,
+  // `canEditEpic` and friends gate those per item, mirroring the rules.
   const myMember = uid ? members.find((m) => m.uid === uid) : undefined;
   // An archived Pulse is read-only for everyone, owners included. Folding that
   // in HERE — the one place edit rights are derived — freezes every disabled
@@ -155,8 +157,18 @@ export function PulsePage() {
   );
 
   const canEditFeature = useCallback(
-    (f: Feature | null | undefined) => !!f && (editScope === "all" || (editScope === "lead" && !!uid && (f.leadUid ?? null) === uid)),
-    [editScope, uid],
+    (f: Feature | null | undefined) => canEditTaskFor(editScope, f, epics, uid),
+    [editScope, epics, uid],
+  );
+  const canEditEpic = useCallback((e: Epic | null | undefined) => canEditEpicFor(editScope, e, uid), [editScope, uid]);
+  const canCreateInEpic = useCallback((epicId: string | null | undefined) => canCreateInEpicFor(editScope, epicId, epics, uid), [editScope, epics, uid]);
+  const taskAccess = useCallback(
+    (f: Feature): TaskAccess => ({
+      changeOwnership: canChangeTaskOwnershipFor(editScope, f, epics, uid),
+      createDelete: canCreateInEpicFor(editScope, f.epicId, epics, uid),
+      moveToEpic: (epicId) => canMoveTaskToEpicFor(editScope, f, epicId, epics, uid),
+    }),
+    [editScope, epics, uid],
   );
 
   // "My Pulse": the resource(s) linked to my account, and the active filter to
@@ -507,6 +519,21 @@ export function PulsePage() {
       canvasRef.current?.centerOnDay(today);
     }
   };
+  /** Add a task straight into an epic — the Epics tab's per-row button, and the
+   * only way a Scoped Editor creates work (Ownership-Spec §5, OW4). Falls back
+   * to the store when the canvas isn't mounted (board view), like handleAddEpic. */
+  const handleAddTaskToEpic = async (epicId: string) => {
+    const ep = epics.find((e) => e.id === epicId);
+    if (!ep) return;
+    const baseY = ep.y0 + 12;
+    const id =
+      (await canvasRef.current?.addTaskAtCenter({ epicId, baseY })) ??
+      (await addFeature({ x: todayIndex(), y: baseY, duration: 8, work: 1, status: "planned", resources: [], epicId }));
+    if (!id) return;
+    markAdded(id);
+    handleSelect(id);
+    setRightTab("details");
+  };
   const handleAddEpic = async () => {
     // The canvas places the epic where the reader is looking, so prefer it. But
     // the Epics tab is reachable from the BOARD too, where the canvas is
@@ -600,7 +627,7 @@ export function PulsePage() {
   // connection worth knowing about.
   if (isMobile) {
     return (
-      <MobilePulseView pulse={pulse} canEdit={canEdit} canEditFeature={canEditFeature} myRole={myRole} uid={uid!} onUnarchive={() => void handleUnarchive()} />
+      <MobilePulseView pulse={pulse} canEdit={canEdit} canEditFeature={canEditFeature} taskAccess={taskAccess} myRole={myRole} uid={uid!} onUnarchive={() => void handleUnarchive()} />
     );
   }
 
@@ -696,6 +723,9 @@ export function PulsePage() {
               ) : rightTab === "epics" ? (
                 <EpicsTab
                   canEdit={canEdit}
+                  canEditEpic={canEditEpic}
+                  canCreateInEpic={canCreateInEpic}
+                  onAddTaskToEpic={(id) => void handleAddTaskToEpic(id)}
                   epicFilter={epicFilter}
                   setEpicFilter={setEpicFilter}
                   onAddEpic={() => void handleAddEpic()}
@@ -711,6 +741,7 @@ export function PulsePage() {
                   feature={selectedFeature}
                   canEdit={canEditFeature(selectedFeature)}
                   canEditTarget={canEditFeature}
+                  access={taskAccess(selectedFeature)}
                   hideComments
                   onClose={() => handleSelect(null)}
                   onDuplicate={async () => {
@@ -728,6 +759,9 @@ export function PulsePage() {
               onSelect={handleSelect}
               canEdit={canEdit}
               canEditFeature={canEditFeature}
+              canEditEpic={(id) => canEditEpic(epics.find((e) => e.id === id))}
+              canMoveToEpic={(f, epicId) => taskAccess(f).moveToEpic(epicId)}
+              canCreateInEpic={canCreateInEpic}
               featureQuery={featureQuery}
               featureStatusFilter={featureStatusFilter}
               epicFilter={epicFilter}
@@ -743,6 +777,7 @@ export function PulsePage() {
           ) : (
             <CanvasView
               ref={attachCanvas}
+              canMoveToEpic={(f, epicId) => taskAccess(f).moveToEpic(epicId)}
               graph={graph}
               density={density}
               scale={scale}
@@ -767,6 +802,7 @@ export function PulsePage() {
               referenceDay={referenceDay}
               canEdit={canEdit}
               canEditFeature={canEditFeature}
+              canEditEpic={(id) => canEditEpic(epics.find((e) => e.id === id))}
               onTimelineBoundsChange={setTimelineBounds}
             />
           )}

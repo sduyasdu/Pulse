@@ -71,7 +71,8 @@ export const help: HelpDoc = {
         { term: "% de dedicación", text: "Por persona y por tarea, en la pestaña Detalles. 50% es media jornada." },
         { term: "Capacidad", text: "El límite de ocupación de cada persona, en la pestaña Capacidad. Por encima se ve en rojo." },
         { term: "Panel de asignación", text: "El panel inferior: una fila por persona, alineada en el tiempo con el lienzo." },
-        { term: "★ líder", text: "Marca quién lidera una tarea. Un Líder de Tarea puede editar las tareas que lidera." },
+        { term: "★ líder", text: "Marca quién lidera una tarea. Un Scoped Editor puede editar las tareas que lidera." },
+        { term: "Corresponsables", text: "Personas que comparten una tarea o un epic. Un epic tiene además un Responsable. Un Scoped Editor puede editar lo que co-gestiona; en un epic, todas sus tareas. Nombrar a alguien no le da nada que su rol no le dé." },
       ],
     },
     {
@@ -132,7 +133,7 @@ export const help: HelpDoc = {
         { term: "Propietario / Editor", text: "El propietario gestiona personas y configuración; el editor cambia todo lo demás." },
         { term: "Lector completo", text: "Lee todo el Beat y puede comentar, pero no puede cambiar nada." },
         { term: "Lector de su beat", text: "Ve sólo las tareas a las que está asignado su propio recurso." },
-        { term: "Líder de Tarea", text: "Edita sólo las tareas que lidera y lee el resto." },
+        { term: "Scoped Editor", text: "Edita las tareas que lidera o co-gestiona, y todo lo que hay dentro de los epics de los que es responsable o corresponsable. Lee el resto." },
         { term: "Comentarios", text: "En cualquier tarea, con @ para mencionar a una persona o enlazar una tarea." },
         { term: "Actividad", text: "Un registro durable de quién cambió qué y cuándo." },
         { term: "Ocultar", text: "Saca un Beat de tu propio panel. Nadie más lo nota y no cambia nada más." },
