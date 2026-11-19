@@ -922,18 +922,19 @@ function StatusSelect({
 }) {
   const [open, setOpen] = useState(false);
   const current = statusMetaOf(value, statuses);
-  const dot = (color: string) => <span style={{ width: 10, height: 10, borderRadius: "50%", background: color, flexShrink: 0 }} />;
+  const dot = (color: string) => <span style={{ width: 10, height: 10, borderRadius: "50%", background: color, flexShrink: 0, pointerEvents: "none" }} />;
   return (
     <div className="relative">
       <button
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 w-full text-sm border rounded px-2 py-1.5"
+        // no-press: the global hover scale moves a full-width trigger's edges out from under the cursor between hover and press, so clicks on the arrow/edges were dropped.
+        className={`no-press hoverable flex items-center gap-2 w-full text-sm border rounded px-2 py-1.5 ${disabled ? "cursor-default" : "cursor-pointer"}`}
         style={{ borderColor: "#E2DFD9", background: disabled ? "#F8FAFC" : "#FFFFFF", minWidth: 0 }}
       >
         {dot(current.border)}
-        <span className="truncate" style={{ color: "#334155" }}>{current.label}</span>
-        <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={15} style={{ marginLeft: "auto", color: "#94A3B8" }} />
+        <span className="pointer-events-none flex-1 min-w-0 text-left truncate" style={{ color: "#334155" }}>{current.label}</span>
+        <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={15} className="pointer-events-none" style={{ marginLeft: "auto", color: "#94A3B8" }} />
       </button>
       {open && !disabled && (
         <>
@@ -962,6 +963,7 @@ function StatusSelect({
           </div>
         </>
       )}
+        type="button"
     </div>
   );
 }
@@ -985,18 +987,19 @@ function ResponsibleSelect({ resources, value, disabled, onChange }: { resources
         <button
           disabled={disabled}
           onClick={() => setOpen((o) => !o)}
-          className="flex items-center gap-1.5 flex-1 border rounded px-2 py-1"
+          // no-press: same reason as StatusSelect (full-width trigger; global scale drops edge clicks).
+          className={`no-press hoverable flex items-center gap-1.5 flex-1 border rounded px-2 py-1 ${disabled ? "cursor-default" : "cursor-pointer"}`}
           style={{ borderColor: "#E2DFD9", background: disabled ? "#F8FAFC" : "#FFFFFF", minWidth: 0 }}
         >
           {current ? (
             <>
               {badge(current, 16)}
-              <span className="text-xs truncate" style={{ color: "#334155" }}>{current.name}</span>
+              <span className="pointer-events-none text-xs truncate" style={{ color: "#334155" }}>{current.name}</span>
             </>
           ) : (
-            <span className="text-xs" style={{ color: "#94A3B8" }}>{t("details.setResponsible")}</span>
+            <span className="pointer-events-none text-xs" style={{ color: "#94A3B8" }}>{t("details.setResponsible")}</span>
           )}
-          <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={13} style={{ marginLeft: "auto", color: "#94A3B8" }} />
+          <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={13} className="pointer-events-none" style={{ marginLeft: "auto", color: "#94A3B8" }} />
         </button>
         {current && !disabled && (
           <button onClick={() => pick(null)} title={t("details.removeResponsible")} className="flex-shrink-0 rounded" style={{ width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center", background: "#FDEBEC" }}>
@@ -1019,6 +1022,7 @@ function ResponsibleSelect({ resources, value, disabled, onChange }: { resources
               <span className="text-xs" style={{ color: "#94A3B8" }}>{t("common.none")}</span>
             </button>
             {filtered.map((r) => (
+          type="button"
               <button key={r.id} onClick={() => pick(r.id)} className="flex items-center gap-1.5 w-full px-2 py-1 text-left" style={{ background: r.id === value ? "#FFF7F1" : undefined }}>
                 {badge(r, 16)}
                 <span className="text-xs truncate" style={{ color: "#334155" }}>{r.name}</span>
