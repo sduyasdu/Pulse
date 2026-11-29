@@ -49,7 +49,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Pan", text: "Drag empty canvas to scrub through time or move up and down." },
         { term: "View zoom", text: "⌘/Ctrl + scroll, or the +/− buttons. Scales everything." },
-        { term: "Day width", text: "Stretches or compresses the time axis without resizing the boxes." },
+        { term: "Day width", text: "Stretches or compresses the time axis without resizing the boxes. The timeline-width button in the toolbar does the same, and pinching over the date ruler stretches time too." },
         { term: "Day / week / month", text: "Changes how densely time is drawn, and what the ruler shows." },
         { term: "fit", text: "Zooms out until the whole roadmap is on screen." },
         { term: "compact", text: "Repacks epics so tasks that don't overlap in time share a row." },

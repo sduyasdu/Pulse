@@ -52,7 +52,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Déplacement", text: "Faites glisser le canevas vide pour parcourir le temps ou monter et descendre." },
         { term: "Zoom d'affichage", text: "⌘/Ctrl + molette, ou les boutons +/−. Met tout à l'échelle." },
-        { term: "Largeur du jour", text: "Étire ou comprime l'axe du temps sans redimensionner les blocs." },
+        { term: "Largeur du jour", text: "Étire ou comprime l'axe du temps sans redimensionner les blocs. Le bouton de largeur de la frise dans la barre fait la même chose, et pincer sur la règle des dates étire aussi le temps." },
         { term: "Jour / semaine / mois", text: "Change la densité d'affichage du temps et ce que montre la règle." },
         { term: "ajuster", text: "Dézoome jusqu'à ce que toute la feuille de route tienne à l'écran." },
         { term: "compacter", text: "Réorganise les epics pour que des tâches qui ne se chevauchent pas partagent une ligne." },

@@ -33,6 +33,10 @@ interface ToolbarProps {
   viewZoom: number;
   onZoomIn: () => void;
   onZoomOut: () => void;
+  timeScale: number; // 1 = 100%
+  onTimeScaleIn: () => void; // wider
+  onTimeScaleOut: () => void; // narrower
+  onTimeScaleReset: () => void;
   density: Density;
   setDensity: (d: Density) => void;
   onResetView: () => void;
@@ -102,6 +106,10 @@ export function Toolbar({
   viewZoom,
   onZoomIn,
   onZoomOut,
+  timeScale,
+  onTimeScaleIn,
+  onTimeScaleOut,
+  onTimeScaleReset,
   density,
   setDensity,
   onResetView,
@@ -334,6 +342,14 @@ export function Toolbar({
               {densityLabel[d]}
             </button>
           ))}
+        </div>
+        <div className="flex items-center gap-1 rounded px-1 ml-1" style={{ background: "#1B3A63" }} title={t("toolbar.timeScaleTitle")}>
+          <button onClick={onTimeScaleOut} className="p-1.5 rounded" title={t("toolbar.timeScaleOut")} aria-label={t("toolbar.timeScaleOut")}><Icon name="remove" size={16} style={{ color: "#EE7240" }} /></button>
+          <button onClick={onTimeScaleReset} className="flex items-center gap-1 p-1.5 rounded" title={t("toolbar.timeScaleReset")} aria-label={t("toolbar.timeScaleReset")}>
+            <Icon name="arrow_range" size={16} style={{ color: "#EE7240" }} />
+            <span className="mono text-xs w-9 text-center" style={{ color: "#EE7240" }}>{Math.round(timeScale * 100)}%</span>
+          </button>
+          <button onClick={onTimeScaleIn} className="p-1.5 rounded" title={t("toolbar.timeScaleIn")} aria-label={t("toolbar.timeScaleIn")}><Icon name="add" size={16} style={{ color: "#EE7240" }} /></button>
         </div>
         <button onClick={onResetView} className="p-1.5 rounded ml-1" style={{ background: "#1B3A63" }} title={t("toolbar.resetView")}><Icon name="refresh" size={16} style={{ color: "#EE7240" }} /></button>
           </>

@@ -54,7 +54,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Verschieben", text: "Zieh die leere Fläche, um durch die Zeit zu fahren oder nach oben und unten zu gehen." },
         { term: "Ansichts-Zoom", text: "⌘/Strg + Scrollen, oder die +/−-Schaltflächen. Skaliert alles." },
-        { term: "Tagesbreite", text: "Dehnt oder staucht die Zeitachse, ohne die Blöcke zu verändern." },
+        { term: "Tagesbreite", text: "Dehnt oder staucht die Zeitachse, ohne die Blöcke zu verändern. Die Schaltfläche für die Zeitleistenbreite in der Leiste macht dasselbe, und auch Pinch über dem Datumslineal dehnt die Zeit." },
         { term: "Tag / Woche / Monat", text: "Ändert, wie dicht die Zeit gezeichnet wird und was das Lineal zeigt." },
         { term: "einpassen", text: "Zoomt heraus, bis die ganze Roadmap auf den Bildschirm passt." },
         { term: "kompaktieren", text: "Packt Epics neu, sodass zeitlich überschneidungsfreie Aufgaben eine Zeile teilen." },

@@ -52,7 +52,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Arrastar a tela", text: "Arraste o canvas vazio para percorrer o tempo ou subir e descer." },
         { term: "Zoom de visualização", text: "⌘/Ctrl + rolagem, ou os botões +/−. Escala tudo." },
-        { term: "Largura do dia", text: "Estica ou comprime o eixo do tempo sem redimensionar as caixas." },
+        { term: "Largura do dia", text: "Estica ou comprime o eixo do tempo sem redimensionar as caixas. O botão de largura da linha do tempo na barra faz o mesmo, e pinçar sobre a régua de datas também estica o tempo." },
         { term: "Dia / semana / mês", text: "Muda a densidade com que o tempo é desenhado e o que a régua mostra." },
         { term: "ajustar", text: "Afasta até o roadmap inteiro caber na tela." },
         { term: "compactar", text: "Reorganiza os epics para que tarefas que não se sobrepõem dividam a mesma linha." },

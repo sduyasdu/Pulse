@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { pinchDistance, pinchRatio } from "../../domain/pinchScale";
 import { resolveDropEpic } from "../../domain/dropEpic";
 import { Icon } from "@/components/shared/Icon";
 import type { Epic, Feature, GraphConfig } from "@/types";
@@ -22,6 +23,7 @@ import { matchesCycleFilter } from "@/domain/cycleBoard";
 import { stickyLabelShift, stickyLabelWidth } from "@/domain/stickyLabel";
 import { labelOf } from "@/domain/seedLabels";
 import { statusesForTask } from "@/domain/constants";
+import { anchoredOffsetX, clampTimeScale, stepTimeScale } from "@/domain/timeScale";
 import { BASE_DAY_WIDTH, CONTENT_MIN_HEIGHT, DENSITY_DAY_PX, colorForName, hexA, statusMetaInCycle, type Density } from "@/domain/constants";
 import { useDebouncedText } from "@/hooks/useDebouncedText";
 import { ResourceBadge } from "@/components/shared/ResourceBadge";
@@ -125,6 +127,12 @@ export function todayMarginFor(containerWidth: number): number {
 export interface CanvasViewHandle {
   fitRoadmap: () => void;
   zoomStep: (delta: number) => void;
+  /** Step the horizontal time scale ×/÷ TIME_SCALE_STEP, anchored at `anchorClientX` (default: container centre). */
+  timeScaleStep: (dir: 1 | -1, anchorClientX?: number) => void;
+  /** Set an absolute time scale (clamped), anchored at `anchorClientX` (default: container centre). */
+  setTimeScaleAnchored: (next: number, anchorClientX?: number) => void;
+  /** Back to 100%, centred. */
+  resetTimeScale: () => void;
   resetView: () => void;
   centerOnToday: () => void;
   centerOnDay: (day: number) => void;
@@ -152,6 +160,7 @@ interface CanvasViewProps {
   graph: GraphConfig;
   density: Density;
   scale: number;
+  setScale: React.Dispatch<React.SetStateAction<number>>;
   viewZoom: number;
   setViewZoom: React.Dispatch<React.SetStateAction<number>>;
   offsetX: number;
@@ -202,7 +211,7 @@ interface CanvasViewProps {
 type DragKind = "move" | "resize-left" | "resize-right" | "resize-effort";
 
 export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function CanvasView(
-  { graph, density, scale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, canEdit, canEditFeature, canEditEpic, canMoveToEpic, onTimelineBoundsChange },
+  { graph, density, scale, setScale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, canEdit, canEditFeature, canEditEpic, canMoveToEpic, onTimelineBoundsChange },
   ref,
 ) {
   const coarse = useCoarsePointer();
@@ -606,6 +615,37 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     [setViewZoom, setOffsetX],
   );
 
+  // Time-scale zoom, anchored. Reads everything through refs so it is safe to
+  // call from gesture callbacks that close over stale render state.
+  // anchorClientX is a viewport x; omitted = the container's horizontal centre.
+  // Same mouseX math as handleWheel: canvas-x = (clientX - left + scrollLeft) / viewZoom.
+  const timeScaleRef = useRef(scale);
+  timeScaleRef.current = scale;
+  const densityRef = useRef(density);
+  densityRef.current = density;
+  const applyTimeScale = useCallback(
+    (nextRaw: number, anchorClientX?: number) => {
+      const cont = containerRef.current;
+      const next = clampTimeScale(nextRaw);
+      const prev = timeScaleRef.current;
+      if (next === prev) return;
+      const rect = cont?.getBoundingClientRect();
+      const left = rect?.left ?? 0;
+      const clientX = anchorClientX ?? left + (cont?.clientWidth ?? 0) / 2;
+      const vz = latestViewRef.current.viewZoom || 1;
+      const anchorCanvasX = (clientX - left + (cont?.scrollLeft ?? 0)) / vz;
+      const unit = BASE_DAY_WIDTH * DENSITY_DAY_PX[densityRef.current];
+      const nextOffsetX = anchoredOffsetX({ offsetX: offsetXRef.current, oldDayWidth: unit * prev, newDayWidth: unit * next, anchorCanvasX });
+      // Keep the refs current so a second call in the same tick (pinch frames)
+      // composes instead of reading the previous render's values.
+      timeScaleRef.current = next;
+      offsetXRef.current = nextOffsetX;
+      setOffsetX(nextOffsetX);
+      setScale(next);
+    },
+    [setOffsetX, setScale],
+  );
+
   // Safari (iPad) pinch-zoom: gesturechange carries a cumulative `scale`
   // relative to gesturestart. Zoom viewZoom around the pinch centre, matching
   // the wheel zoom's keep-the-point-under-the-cursor math.
@@ -651,6 +691,121 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
       cont.removeEventListener("gestureend", handleGestureEnd, wheelOpt);
     };
   }, [handleWheel, handleGestureStart, handleGestureChange, handleGestureEnd]);
+
+  // ---- Ruler: two-finger zoom changes the timeline WIDTH (timeScale), not viewZoom ----
+  // The ruler is a sibling above the canvas container, so the container's
+  // wheel/gesture listeners never see events here; there are no window-level
+  // wheel/gesture listeners either. Plain wheel over the ruler has no handler
+  // (unchanged). Three input paths, one rule against double-handling:
+  //  - wheel+ctrl/meta (desktop pinch, ctrl+wheel)
+  //  - Safari `gesture*` events (macOS/iOS). Where GestureEvent exists, the
+  //    pointer-pinch path below is DISABLED: iOS fires both, and gesture events
+  //    carry a ready-made cumulative scale, so they are the single source there.
+  //  - Pointer Events with 2 touches (Chrome/Android and other non-gesture browsers)
+  const rulerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = rulerRef.current;
+    if (!el) return;
+    const opt: AddEventListenerOptions = { passive: false };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      applyTimeScale(timeScaleRef.current * Math.exp(-e.deltaY * 0.01), e.clientX);
+    };
+
+    let gesture: { startScale: number; anchorX: number } | null = null;
+    const rulerCentreX = () => {
+      const r = el.getBoundingClientRect();
+      return r.left + r.width / 2;
+    };
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const cx = (e as unknown as { clientX?: number }).clientX;
+      gesture = { startScale: timeScaleRef.current, anchorX: typeof cx === "number" && Number.isFinite(cx) ? cx : rulerCentreX() };
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!gesture) return;
+      applyTimeScale(gesture.startScale * (e as unknown as { scale: number }).scale, gesture.anchorX);
+    };
+    const onGestureEnd = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      gesture = null;
+    };
+
+    const hasGestureEvents = typeof window !== "undefined" && "GestureEvent" in window;
+    const touches = new Map<number, { x: number; y: number }>();
+    let pinch: { startScale: number; startDist: number } | null = null;
+    let raf = 0;
+    let pending: { next: number; anchor: number } | null = null;
+    const flush = () => {
+      raf = 0;
+      if (!pending) return;
+      const { next, anchor } = pending;
+      pending = null;
+      applyTimeScale(next, anchor);
+    };
+    const endPinch = () => {
+      pinch = null;
+      pending = null;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    };
+    const twoPoints = () => {
+      const [a, b] = Array.from(touches.values());
+      return a && b ? [a, b] as const : null;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (hasGestureEvents || e.pointerType !== "touch") return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      if (touches.size === 2) {
+        const pts = twoPoints();
+        if (pts) pinch = { startScale: timeScaleRef.current, startDist: pinchDistance(pts[0], pts[1]) };
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!pinch || touches.size !== 2) return;
+      const pts = twoPoints();
+      if (!pts) return;
+      pending = {
+        next: pinch.startScale * pinchRatio(pinch.startDist, pinchDistance(pts[0], pts[1])),
+        anchor: (pts[0].x + pts[1].x) / 2,
+      };
+      if (!raf) raf = requestAnimationFrame(flush);
+    };
+    const onPointerEnd = (e: PointerEvent) => {
+      if (!touches.delete(e.pointerId)) return;
+      try { el.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      if (touches.size < 2) endPinch();
+    };
+
+    el.addEventListener("wheel", onWheel, opt);
+    el.addEventListener("gesturestart", onGestureStart, opt);
+    el.addEventListener("gesturechange", onGestureChange, opt);
+    el.addEventListener("gestureend", onGestureEnd, opt);
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointerup", onPointerEnd);
+    el.addEventListener("pointercancel", onPointerEnd);
+    return () => {
+      endPinch();
+      el.removeEventListener("wheel", onWheel, opt);
+      el.removeEventListener("gesturestart", onGestureStart, opt);
+      el.removeEventListener("gesturechange", onGestureChange, opt);
+      el.removeEventListener("gestureend", onGestureEnd, opt);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("pointermove", onPointerMove);
+      el.removeEventListener("pointerup", onPointerEnd);
+      el.removeEventListener("pointercancel", onPointerEnd);
+    };
+  }, [applyTimeScale]);
 
   // ---- box drag/resize ----
   const dragRef = useRef<{ kind: DragKind; id: string; startX: number; startY: number; orig: Feature; dayWidth: number; viewZoom: number; lastWrite: number; xOnly?: boolean } | null>(null);
@@ -1105,6 +1260,9 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
         return next;
       });
     },
+    timeScaleStep: (dir, anchorClientX) => applyTimeScale(stepTimeScale(timeScaleRef.current, dir), anchorClientX),
+    setTimeScaleAnchored: (next, anchorClientX) => applyTimeScale(next, anchorClientX),
+    resetTimeScale: () => applyTimeScale(1),
     resetView: () => {
       setViewZoom(1);
       setOffsetX(todayMargin() / 1 - dayWidth * todayIndex());
@@ -1165,7 +1323,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   return (
     <div className="flex flex-1 flex-col overflow-hidden no-select" style={{ background: "#FDFCF8" }}>
       {/* Ruler */}
-      <div className="flex flex-shrink-0" style={{ height: 46, background: "#FFFFFF", borderBottom: "1px solid #E2DFD9" }}>
+      <div ref={rulerRef} className="flex flex-shrink-0" style={{ height: 46, background: "#FFFFFF", borderBottom: "1px solid #E2DFD9", touchAction: "none" }}>
         <div style={{ position: "relative", flex: 1, overflow: "hidden" }}>
           <div style={{ position: "absolute", inset: 0, transform: `scaleX(${viewZoom})`, transformOrigin: "left top" }}>
             {weekends.map((d) => (
@@ -1174,7 +1332,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
             <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 20, borderBottom: "1px solid #F1F5F9" }}>
               {timeline.primary.map((seg) => (
                 <div key={seg.label + seg.left} style={{ position: "absolute", left: xForDay(seg.left), width: (seg.right - seg.left) * dayWidth, top: 0, height: 20, borderRight: "1px solid #F1F5F9", paddingLeft: 6, display: "flex", alignItems: "center", overflow: "hidden" }}>
-                  <span className="mono text-xs font-medium truncate" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})`, transformOrigin: "left" }}>{seg.label}</span>
+                  {(seg.right - seg.left) * dayWidth * viewZoom >= seg.label.length * 6.5 + 12 && <span className="mono text-xs font-medium truncate" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})`, transformOrigin: "left" }}>{seg.label}</span>}
                 </div>
               ))}
             </div>
@@ -1182,7 +1340,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               const nextDay = timeline.secondary[i + 1]?.day ?? t.day + (density === "day" ? 1 : density === "week" ? 7 : 30);
               return (
                 <div key={t.day} style={{ position: "absolute", left: xForDay(t.day), width: (nextDay - t.day) * dayWidth, top: 20, bottom: 0, borderLeft: "1px solid #D9DEE6", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                  <span className="mono text-xs" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})` }}>{t.label}</span>
+                  {(nextDay - t.day) * dayWidth * viewZoom >= t.label.length * 6.5 + 6 && <span className="mono text-xs" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})` }}>{t.label}</span>}
                 </div>
               );
             })}

@@ -52,7 +52,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Spostamento", text: "Trascina la tela vuota per scorrere il tempo o muoverti su e giù." },
         { term: "Zoom della vista", text: "⌘/Ctrl + rotella, oppure i pulsanti +/−. Scala tutto." },
-        { term: "Larghezza del giorno", text: "Allunga o comprime l'asse del tempo senza ridimensionare i riquadri." },
+        { term: "Larghezza del giorno", text: "Allunga o comprime l'asse del tempo senza ridimensionare i riquadri. Il pulsante di larghezza della timeline nella barra fa lo stesso, e anche il pizzico sul righello delle date allunga il tempo." },
         { term: "Giorno / settimana / mese", text: "Cambia la densità con cui è disegnato il tempo e cosa mostra il righello." },
         { term: "adatta", text: "Riduce lo zoom finché tutta la roadmap non entra nello schermo." },
         { term: "compatta", text: "Riorganizza gli epic perché attività che non si sovrappongono condividano la stessa riga." },

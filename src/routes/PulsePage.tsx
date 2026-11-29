@@ -281,9 +281,9 @@ export function PulsePage() {
   const [offsetX, setOffsetX] = useState(() =>
     todayMarginFor(typeof window === "undefined" ? 0 : Math.max(0, window.innerWidth - 320)) -
     BASE_DAY_WIDTH * DENSITY_DAY_PX.week * todayIndex());
-  // Day-scale is fixed now that the toolbar's separate scale control is gone;
-  // zoom is handled by viewZoom. Kept as a value so the canvas keeps working.
-  const scale = 1;
+  // Horizontal time scale (multiplies dayWidth), separate from the whole-canvas
+  // viewZoom. Changes are anchored in CanvasView, so they must NOT re-centre.
+  const [timeScale, setTimeScale] = useState(1);
   const [viewZoom, setViewZoom] = useState(1);
   const [viewMode, setViewMode] = useState<"canvas" | "board">("canvas");
   // The selectable reference date the canvas marker line sits on (defaults to
@@ -378,8 +378,9 @@ export function PulsePage() {
   // first (see CanvasView's ResizeObserver) — the useState initializer
   // above already gets us close, this just refines it precisely.
   //
-  // Also re-centers whenever density or scale changes: dayWidth is
-  // `BASE_DAY_WIDTH * scale * DENSITY_DAY_PX[density]`, and offsetX is a
+  // Also re-centers whenever density changes (not timeScale, which is
+  // anchored at the zoom point): dayWidth is
+  // `BASE_DAY_WIDTH * timeScale * DENSITY_DAY_PX[density]`, and offsetX is a
   // fixed *pixel* offset, not a day offset — switching density alone can
   // change dayWidth by ~7x (day vs. month), which shifts where "today"
   // lands on screen by thousands of pixels without this, easily pushing
@@ -388,7 +389,7 @@ export function PulsePage() {
   // Unless a saved view says otherwise (below): coming back to where you left
   // off is the whole point of remembering it, and centring on today would
   // undo it a frame later.
-  const restored = useRef<{ pulseId: string; density: Density; scale: number } | null>(null);
+  const restored = useRef<{ pulseId: string; density: Density } | null>(null);
 
   // Restore first, so the flag is set before the centring effect below reads
   // it — effects run in declaration order.
@@ -409,22 +410,23 @@ export function PulsePage() {
     // here re-fires the centring effect: it has to recognise "this is still the
     // view I restored" and skip, while a density the *user* changes later no
     // longer matches and re-centres as it always did.
-    restored.current = { pulseId, density: saved.density, scale };
+    restored.current = { pulseId, density: saved.density };
     setDensity(saved.density);
     setViewZoom(saved.viewZoom);
+    setTimeScale(saved.timeScale ?? 1);
     setOffsetX(saved.offsetX);
     setCollapsedCycles(new Set(saved.collapsedCycles ?? []));
     const raf = requestAnimationFrame(() => canvasRef.current?.restoreScrollTop(saved.scrollTop));
     return () => cancelAnimationFrame(raf);
-  }, [pulseId, canvasReady, scale]);
+  }, [pulseId, canvasReady]);
 
   useEffect(() => {
     const r = restored.current;
-    if (r && r.pulseId === pulseId && r.density === density && r.scale === scale) return;
+    if (r && r.pulseId === pulseId && r.density === density) return;
     if (!canvasReady) return;
     const raf = requestAnimationFrame(() => canvasRef.current?.centerOnToday());
     return () => cancelAnimationFrame(raf);
-  }, [pulseId, density, scale, canvasReady]);
+  }, [pulseId, density, canvasReady]);
 
   // Persist the viewport. Debounced because panning fires continuously, and
   // repeated on unmount because the last 400ms of movement — which includes
@@ -435,8 +437,8 @@ export function PulsePage() {
   // one, and making it one would re-render the canvas on every wheel event.
   // The cost is that a purely vertical scroll is only saved on the way out,
   // which is exactly when it was asked to be.
-  const viewRef = useRef({ offsetX, viewZoom, density, collapsedCycles: [] as string[] });
-  viewRef.current = { offsetX, viewZoom, density, collapsedCycles: [...collapsedCycles] };
+  const viewRef = useRef({ offsetX, viewZoom, timeScale, density, collapsedCycles: [] as string[] });
+  viewRef.current = { offsetX, viewZoom, timeScale, density, collapsedCycles: [...collapsedCycles] };
 
   const writeView = useCallback(() => {
     if (!pulseId) return;
@@ -451,7 +453,7 @@ export function PulsePage() {
     // `collapsedCycles` is in here too. Without it a collapse is only written
     // on the way out, so collapsing a cycle and then closing the tab — rather
     // than navigating away, which is what runs the unmount cleanup — loses it.
-  }, [writeView, offsetX, viewZoom, density, collapsedCycles]);
+  }, [writeView, offsetX, viewZoom, timeScale, density, collapsedCycles]);
 
   // And once on the way out, keyed on pulseId alone so its cleanup runs only
   // when the Pulse is actually being left. This is the write that catches the
@@ -547,7 +549,7 @@ export function PulsePage() {
         // viewport to centre on, and stacking a new epic over an old one is
         // indistinguishable from nothing having happened.
         Math.max(10, ...epics.map((e) => e.y1 + 24)),
-        newEpicSpan(referenceDay, BASE_DAY_WIDTH * DENSITY_DAY_PX[density]),
+        newEpicSpan(referenceDay, BASE_DAY_WIDTH * timeScale * DENSITY_DAY_PX[density]),
       ));
     if (!id) return;
     markEpicAdded(id);
@@ -649,6 +651,10 @@ export function PulsePage() {
         onZoomOut={() => canvasRef.current?.zoomStep(-0.15)}
         density={density}
         setDensity={setDensity}
+        timeScale={timeScale}
+        onTimeScaleIn={() => canvasRef.current?.timeScaleStep(1)}
+        onTimeScaleOut={() => canvasRef.current?.timeScaleStep(-1)}
+        onTimeScaleReset={() => canvasRef.current?.resetTimeScale()}
         onResetView={() => canvasRef.current?.resetView()}
         onFitRoadmap={() => canvasRef.current?.fitRoadmap()}
         referenceDay={referenceDay}
@@ -780,7 +786,8 @@ export function PulsePage() {
               canMoveToEpic={(f, epicId) => taskAccess(f).moveToEpic(epicId)}
               graph={graph}
               density={density}
-              scale={scale}
+              scale={timeScale}
+              setScale={setTimeScale}
               viewZoom={viewZoom}
               setViewZoom={setViewZoom}
               offsetX={offsetX}

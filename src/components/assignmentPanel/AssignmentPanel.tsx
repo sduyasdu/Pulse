@@ -228,7 +228,7 @@ export function AssignmentPanel({ offsetX, dayWidth, viewZoom, density, startDay
               const nextDay = secondaryTicks[i + 1]?.day ?? t.day + (density === "day" ? 1 : density === "week" ? 7 : 30);
               return (
                 <div key={t.day} style={{ position: "absolute", left: xForDay(t.day), width: (nextDay - t.day) * dayWidth, top: 0, bottom: 0, borderLeft: "1px solid #DDE2EA", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                  <span className="mono" style={{ fontSize: 9, color: "#78859A", transform: `scaleX(${1 / viewZoom})` }}>{t.label}</span>
+                  {(nextDay - t.day) * dayWidth * viewZoom >= t.label.length * 6.5 + 6 && <span className="mono" style={{ fontSize: 9, color: "#78859A", transform: `scaleX(${1 / viewZoom})` }}>{t.label}</span>}
                 </div>
               );
             })}

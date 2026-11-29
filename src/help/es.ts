@@ -53,7 +53,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Desplazar", text: "Arrastrá el lienzo vacío para recorrer el tiempo o moverte hacia arriba y abajo." },
         { term: "Zoom de vista", text: "⌘/Ctrl + scroll, o los botones +/−. Escala todo." },
-        { term: "Ancho de día", text: "Estira o comprime el eje del tiempo sin cambiar el tamaño de las cajas." },
+        { term: "Ancho de día", text: "Estira o comprime el eje del tiempo sin cambiar el tamaño de las cajas. El botón de ancho de la línea de tiempo en la barra hace lo mismo, y pellizcar sobre la regla de fechas también estira el tiempo." },
         { term: "Día / semana / mes", text: "Cambia con qué densidad se dibuja el tiempo y qué muestra la regla." },
         { term: "ajustar", text: "Aleja hasta que todo el roadmap entra en pantalla." },
         { term: "compactar", text: "Reacomoda los epics para que las tareas que no se solapan compartan fila." },

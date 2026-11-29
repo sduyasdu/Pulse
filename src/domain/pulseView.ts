@@ -1,4 +1,4 @@
-import type { Density } from "@/domain/constants";
+import { TIME_SCALE_MAX, TIME_SCALE_MIN, type Density } from "@/domain/constants";
 
 /**
  * Where you were last looking in a Pulse, so re-opening it puts you back
@@ -16,6 +16,11 @@ export interface SavedPulseView {
   scrollTop: number;
   density: Density;
   viewZoom: number;
+  /**
+   * Horizontal time scale. **Optional**: entries saved before it existed lack
+   * it, and `isValidView` is all-or-nothing. Absent means 1 (100%).
+   */
+  timeScale?: number;
   /**
    * Cycles collapsed to their header on the board, by cycle id.
    *
@@ -61,6 +66,8 @@ export function isValidView(v: unknown): v is SavedPulseView {
     typeof o.viewZoom === "number" && Number.isFinite(o.viewZoom) && o.viewZoom > 0 && o.viewZoom <= 8 &&
     typeof o.density === "string" && DENSITIES.includes(o.density as Density) &&
     typeof o.at === "number" && Number.isFinite(o.at) &&
+    (o.timeScale === undefined ||
+      (typeof o.timeScale === "number" && Number.isFinite(o.timeScale) && o.timeScale >= TIME_SCALE_MIN && o.timeScale <= TIME_SCALE_MAX)) &&
     // Optional: absent is valid and means nothing is collapsed. Present and
     // malformed is not — a non-array here would reach `new Set(...)` and throw
     // on the render that restores it.
