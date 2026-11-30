@@ -28,10 +28,25 @@ const feat = (id: string, title: string, x: number, y: number): Feature =>
 const FEATURES = [feat("f1", "Invoice PDF", 2, 20), feat("f2", "Welcome email", 10, 80)];
 
 // Harness: CanvasView is controlled, so it needs state for the view props.
-function Harness({ handle }: { handle: React.RefObject<CanvasViewHandle | null> }) {
+function Harness({
+  handle,
+  initialOffset = 0,
+  onOffset,
+}: {
+  handle: React.RefObject<CanvasViewHandle | null>;
+  initialOffset?: number;
+  onOffset?: (next: number) => void;
+}) {
   const [scale, setScale] = useState(1);
   const [viewZoom, setViewZoom] = useState(1);
-  const [offsetX, setOffsetX] = useState(0);
+  const [offsetX, setOffsetXState] = useState(initialOffset);
+  const setOffsetX: React.Dispatch<React.SetStateAction<number>> = (v) => {
+    setOffsetXState((prev) => {
+      const next = typeof v === "function" ? v(prev) : v;
+      onOffset?.(next);
+      return next;
+    });
+  };
   return (
     <CanvasView
       ref={handle}
@@ -129,5 +144,69 @@ describe("CanvasView.centerOnFeature (Show on canvas)", () => {
     render(<Harness handle={ref} />);
     expect(() => act(() => ref.current!.centerOnFeature("does-not-exist"))).not.toThrow();
     expect(document.querySelectorAll(".canvas-box--flash-a, .canvas-box--flash-b").length).toBe(0);
+  });
+});
+
+describe("CanvasView.centerOnFeature: visible task leaves the canvas alone", () => {
+  let scrollTopSets: number[];
+  let origScrollTop: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    scrollTopSets = [];
+    origScrollTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTop");
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get() { return 0; },
+      set(v: number) { scrollTopSets.push(v); },
+    });
+  });
+
+  afterEach(() => {
+    if (origScrollTop) Object.defineProperty(HTMLElement.prototype, "scrollTop", origScrollTop);
+  });
+
+  it("does not change offsetX or scrollTop when the box is already in view, but still flashes", () => {
+    vi.useFakeTimers();
+    const ref = createRef<CanvasViewHandle>();
+    const onOffset = vi.fn();
+    render(<Harness handle={ref} initialOffset={0} onOffset={onOffset} />);
+    act(() => ref.current!.centerOnFeature("f1"));
+    expect(onOffset).not.toHaveBeenCalled();
+    expect(scrollTopSets).toEqual([]);
+    expect(boxFor("Invoice PDF").className).toMatch(/canvas-box--flash-[ab]/);
+    vi.useRealTimers();
+  });
+});
+
+describe("CanvasView.centerOnFeature: off-screen task is recentred", () => {
+  let scrollTopSets: number[];
+  let origScrollTop: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    scrollTopSets = [];
+    origScrollTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTop");
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get() { return 0; },
+      set(v: number) { scrollTopSets.push(v); },
+    });
+  });
+
+  afterEach(() => {
+    if (origScrollTop) Object.defineProperty(HTMLElement.prototype, "scrollTop", origScrollTop);
+  });
+
+  it("moves offsetX so the box lands in view, and flashes it", () => {
+    const ref = createRef<CanvasViewHandle>();
+    const onOffset = vi.fn();
+    // Far to the left: the box at world x=2 sits well left of the 800px view.
+    render(<Harness handle={ref} initialOffset={-5000} onOffset={onOffset} />);
+    act(() => ref.current!.centerOnFeature("f1"));
+    expect(onOffset).toHaveBeenCalled();
+    const newOffset = onOffset.mock.calls[onOffset.mock.calls.length - 1][0] as number;
+    expect(newOffset).not.toBe(-5000);
+    // The recentring write targets the container scroll too.
+    expect(scrollTopSets.length).toBeGreaterThan(0);
+    expect(boxFor("Invoice PDF").className).toMatch(/canvas-box--flash-[ab]/);
   });
 });

@@ -127,6 +127,33 @@ export function todayMarginFor(containerWidth: number): number {
   return containerWidth > 0 ? Math.round(containerWidth * TODAY_LEFT_FRACTION) : TODAY_LEFT_MARGIN_PX;
 }
 
+export interface ViewRect { left: number; top: number; width: number; height: number }
+
+/** Pixels of slack so a box clipped by rounding noise still counts as inside. */
+export const IN_VIEW_TOLERANCE_PX = 2;
+/** A box larger than the view can never be fully inside; it counts as visible
+ *  when it overlaps at least this many px, or half the view, whichever is smaller. */
+export const IN_VIEW_MIN_OVERLAP_PX = 100;
+
+function axisInView(boxStart: number, boxSize: number, viewStart: number, viewSize: number, tol: number): boolean {
+  const boxEnd = boxStart + boxSize;
+  const viewEnd = viewStart + viewSize;
+  if (boxStart >= viewStart - tol && boxEnd <= viewEnd + tol) return true; // fully inside
+  if (boxSize <= viewSize) return false; // fits but is clipped: move it
+  const overlap = Math.min(boxEnd, viewEnd) - Math.max(boxStart, viewStart);
+  return overlap >= Math.min(IN_VIEW_MIN_OVERLAP_PX, viewSize / 2);
+}
+
+/** Is a box (screen rect, same space as `view`) visible enough to leave the
+ *  canvas where it is? Fully inside on both axes, within `tolerance`; an axis
+ *  where the box is bigger than the view passes on a meaningful overlap. */
+export function isBoxInView(box: ViewRect, view: ViewRect, tolerance: number = IN_VIEW_TOLERANCE_PX): boolean {
+  return (
+    axisInView(box.left, box.width, view.left, view.width, tolerance) &&
+    axisInView(box.top, box.height, view.top, view.height, tolerance)
+  );
+}
+
 export interface CanvasViewHandle {
   fitRoadmap: () => void;
   zoomStep: (delta: number) => void;
@@ -1248,9 +1275,22 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     // The content is scaled by viewZoom from its top-left, so a world coordinate
     // lands on screen at viewZoom * (offsetX + world). Horizontal position is
     // `offsetX` (the scroller is overflow-x hidden), vertical is real scrollTop.
-    setOffsetX(cont.clientWidth / (2 * viewZoom) - (box.x * dayWidth + widthPx / 2));
-    const targetTop = (box.y + heightPx / 2) * viewZoom - cont.clientHeight / 2;
-    cont.scrollTop = clamp(targetTop, 0, Math.max(0, cont.scrollHeight - cont.clientHeight));
+    // The ruler is a sibling above the scroller, so nothing overlays the
+    // scroller's own client area: the visible area is (0,0,clientW,clientH).
+    // Read offsetX from the ref (kept current by the wheel/pinch paths too).
+    const curOffsetX = offsetXRef.current;
+    const onScreen: ViewRect = {
+      left: viewZoom * (curOffsetX + box.x * dayWidth),
+      top: viewZoom * box.y - cont.scrollTop,
+      width: viewZoom * widthPx,
+      height: viewZoom * heightPx,
+    };
+    // Already visible: leave pan and zoom alone, just flash.
+    if (!isBoxInView(onScreen, { left: 0, top: 0, width: cont.clientWidth, height: cont.clientHeight })) {
+      setOffsetX(cont.clientWidth / (2 * viewZoom) - (box.x * dayWidth + widthPx / 2));
+      const targetTop = (box.y + heightPx / 2) * viewZoom - cont.clientHeight / 2;
+      cont.scrollTop = clamp(targetTop, 0, Math.max(0, cont.scrollHeight - cont.clientHeight));
+    }
     if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current);
     flashSeqRef.current += 1;
     setFlash({ id, seq: flashSeqRef.current });
