@@ -712,6 +712,7 @@ export const en = {
   // ── details tab (task details) ──────────────────────────────────────────────
   "details.taskDetails": "TASK DETAILS",
   "details.duplicateTask": "Duplicate task",
+  "details.showOnCanvas": "Show on canvas",
   "details.deleteTask": "Delete task",
   "details.deleteTaskMsg": "Delete \"{title}\"?",
   "details.thisTask": "this task",

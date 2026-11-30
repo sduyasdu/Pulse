@@ -346,6 +346,18 @@ export function PulsePage() {
     canvasRef.current = node;
     setCanvasReady(!!node);
   }, []);
+  // "Show on canvas" from the task form. From Kanban the canvas isn't mounted,
+  // so park the id and let the effect fire once the canvas is there.
+  const [pendingLocate, setPendingLocate] = useState<string | null>(null);
+  const handleLocate = useCallback((id: string) => {
+    setViewMode("canvas");
+    setPendingLocate(id);
+  }, []);
+  useEffect(() => {
+    if (!pendingLocate || viewMode !== "canvas" || !canvasReady) return;
+    canvasRef.current?.centerOnFeature(pendingLocate);
+    setPendingLocate(null);
+  }, [pendingLocate, viewMode, canvasReady]);
   const onReferenceDayChange = useCallback((day: number) => {
     setReferenceDay(day);
     canvasRef.current?.centerOnDay(day);
@@ -750,6 +762,7 @@ export function PulsePage() {
                   access={taskAccess(selectedFeature)}
                   hideComments
                   onClose={() => handleSelect(null)}
+                  onLocate={() => handleLocate(selectedFeature.id)}
                   onDuplicate={async () => {
                     const newId = await duplicateFeature(selectedFeature.id);
                     if (newId) handleSelect(newId);

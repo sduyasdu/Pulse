@@ -74,6 +74,9 @@ function prefersReducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** How long the box flashes after `centerOnFeature`. */
+const FLASH_MS = 1200;
+
 /** How long the filter-driven view jump waits before moving. Long enough that
  * typing a search term doesn't yank the view on every keystroke, and that
  * backspacing a box empty settles into one move rather than a series. */
@@ -136,6 +139,11 @@ export interface CanvasViewHandle {
   resetView: () => void;
   centerOnToday: () => void;
   centerOnDay: (day: number) => void;
+  /** Scroll so the task's box is centred in the viewport and flash it for
+   * `FLASH_MS`. A task that is not drawn (unknown id, hidden by the resource
+   * filter) is ignored. Safe to call right after mount: if the layout is not
+   * ready yet the request is held and resolved on the render that readies it. */
+  centerOnFeature: (id: string) => void;
   /** With `epicId`, the task is created inside that epic, placed at `baseY`
    * (its band) instead of the viewport centre — how a Scoped Editor adds work
    * to an epic they own (Ownership-Spec §5). */
@@ -265,6 +273,10 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   }, []);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusRef = useRef<string | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashSeqRef = useRef(0);
+  const [flash, setFlash] = useState<{ id: string; seq: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState(1000);
   // Non-null while a two-finger pinch (Safari gesture) is in progress; also
   // makes single-finger drag/pan bail so the pinch isn't misread as a drag.
@@ -1215,6 +1227,50 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   };
 
 
+  // ---- centre on a task + flash it (`centerOnFeature`) ----
+  // The request is parked in a ref and resolved by `tryFocusPending`, which runs
+  // both straight from the handle and after every render. A parent that calls
+  // this from its mount effect can beat the layout (tasks not loaded yet, the
+  // container not measured), and waiting for the next render beats guessing a
+  // timeout. It is dropped as soon as the layout is ready and the task is not
+  // drawn, so a stale request cannot fire later when the task reappears.
+  const tryFocusPending = () => {
+    const id = pendingFocusRef.current;
+    if (!id) return;
+    const cont = containerRef.current;
+    if (!cont || cont.clientWidth <= 0 || displayFeatures.length === 0) return; // not ready: keep it
+    pendingFocusRef.current = null;
+    const box = displayFeatures.find((f) => f.id === id);
+    if (!box) return;
+    if (!(alwaysShowIds?.has(id) || matchesResourceFilter(box, filterResource))) return; // not drawn
+    const widthPx = Math.max(box.duration * dayWidth, MIN_TASK_PX);
+    const heightPx = epicsShrunk ? 26 : boxHeight(box, graph);
+    // The content is scaled by viewZoom from its top-left, so a world coordinate
+    // lands on screen at viewZoom * (offsetX + world). Horizontal position is
+    // `offsetX` (the scroller is overflow-x hidden), vertical is real scrollTop.
+    setOffsetX(cont.clientWidth / (2 * viewZoom) - (box.x * dayWidth + widthPx / 2));
+    const targetTop = (box.y + heightPx / 2) * viewZoom - cont.clientHeight / 2;
+    cont.scrollTop = clamp(targetTop, 0, Math.max(0, cont.scrollHeight - cont.clientHeight));
+    if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current);
+    flashSeqRef.current += 1;
+    setFlash({ id, seq: flashSeqRef.current });
+    flashTimerRef.current = setTimeout(() => {
+      flashTimerRef.current = null;
+      setFlash(null);
+    }, FLASH_MS);
+  };
+  // Every render, guarded by the ref: cheap, and the readiness it waits on
+  // (features arriving, the container being measured) all arrive as renders.
+  useEffect(() => {
+    if (pendingFocusRef.current) tryFocusPending();
+  });
+  useEffect(
+    () => () => {
+      if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current);
+    },
+    [],
+  );
+
   // ---- imperative handle for the toolbar ----
   const todayMargin = () => todayMarginFor(containerRef.current?.clientWidth ?? 0);
 
@@ -1272,6 +1328,10 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     },
     centerOnDay: (day: number) => {
       setOffsetX(todayMargin() / viewZoom - dayWidth * day);
+    },
+    centerOnFeature: (id: string) => {
+      pendingFocusRef.current = id;
+      tryFocusPending();
     },
     addTaskAtCenter: async (opts) => {
       const cont = containerRef.current;
@@ -1557,6 +1617,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               const height = epicsShrunk ? 26 : boxHeight(box, graph);
               const unassigned = !box.resources || box.resources.length === 0;
               const selected = selectedId === box.id;
+              const flashing = flash?.id === box.id;
               // Accepts a dropped subtask: the same gate as moving the box.
               const subtaskDroppable = canEditFeature(box) && box.status !== "done";
               const subtaskSlot = subtaskTarget?.taskId === box.id ? subtaskTarget.slot : null;
@@ -1615,11 +1676,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     // `canvas-box` always: it carries the dim/undim fade, which
                     // used to be an inline style and in that form cancelled the
                     // settle it sat beside.
-                    dragId !== box.id
+                    (dragId !== box.id
                       ? "canvas-box canvas-settle"
                       : dragOverlay?.lockY != null
                         ? "canvas-box canvas-settle--top"
-                        : "canvas-box"
+                        : "canvas-box") + (flashing ? (flash.seq % 2 ? " canvas-box--flash-a" : " canvas-box--flash-b") : "")
                   }
                   onPointerDown={(e) => startBoxInteraction(box, e)}
                   onContextMenu={(e) => e.preventDefault()}
@@ -1649,9 +1710,9 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     background: meta.bg,
                     border: `2px ${unassigned ? "dashed" : "solid"} ${dragOver ? "#EE7240" : meta.border}`,
                     borderRadius: 8,
-                    boxShadow: dragOver ? "0 0 0 3px rgba(34,211,238,0.35)" : selected ? "0 0 0 2px #EE7240, 0 6px 14px rgba(15,23,42,.15)" : "0 1px 3px rgba(15,23,42,.08)",
+                    boxShadow: dragOver ? "0 0 0 3px rgba(34,211,238,0.35)" : flashing ? "0 0 0 3px #EE7240, 0 0 0 8px rgba(238,114,64,0.4), 0 6px 14px rgba(15,23,42,.15)" : selected ? "0 0 0 2px #EE7240, 0 6px 14px rgba(15,23,42,.15)" : "0 1px 3px rgba(15,23,42,.08)",
                     cursor: dragId === box.id ? (vertBlocked ? "not-allowed" : "grabbing") : "grab",
-                    zIndex: dragId === box.id ? 30 : selected ? 20 : 10,
+                    zIndex: dragId === box.id ? 30 : selected || flashing ? 20 : 10,
                     userSelect: "none",
                     overflow: "hidden",
                     touchAction: "none",

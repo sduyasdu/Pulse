@@ -39,6 +39,8 @@ interface DetailsTabProps {
   canEdit: boolean;
   onClose: () => void;
   onDuplicate: () => void;
+  /** Show this task on the canvas (switches view if needed). Absent = no button. */
+  onLocate?: () => void;
   /** Desktop hosts comments in their own right-panel tab, so hide the inline
    * thread there; mobile keeps it inline (no tabs). */
   hideComments?: boolean;
@@ -91,7 +93,7 @@ const PANEL_ACTION_OFF =
 const PLAN_ON = { background: "#EE7240", color: "#0A1428" } as const;
 const PLAN_OFF = { background: "#F1F5F9", color: "#64748B" } as const;
 
-export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, hideComments, canEditTarget, access }: DetailsTabProps) {
+export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, onLocate, hideComments, canEditTarget, access }: DetailsTabProps) {
   // A "done" task is locked: every content field is read-only. Only the status
   // (so it can be reopened) and the duplicate/delete actions stay on the real
   // permission. Reusing the name `canEdit` means all field bindings below pick
@@ -241,8 +243,21 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
       >
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold mono" style={{ color: "#64748B" }}>{t("details.taskDetails")}</span>
-          {canEditProp && (
+          {(canEditProp || onLocate) && (
             <div className="flex items-center gap-1.5">
+              {/* Read-only, so viewers get it too — outside the canEditProp gate. */}
+              {onLocate && (
+              <button
+                title={t("details.showOnCanvas")}
+                aria-label={t("details.showOnCanvas")}
+                onClick={onLocate}
+                className="rounded"
+                style={{ width: 20, height: 20, display: "flex", alignItems: "center", justifyContent: "center", background: "#F1F5F9" }}
+              >
+                <Icon name="my_location" size={13} style={{ color: "#64748B" }} />
+              </button>
+              )}
+              {canEditProp && (<>
               {/* Always rendered, disabled rather than hidden when the task is
                   locked (status done). Whether a baseline exists is information
                   a reader still wants; hiding the control removed the answer
@@ -284,6 +299,7 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
               >
                 <Icon name="delete" size={13} style={{ color: "#9F1D23" }} />
               </button>
+              </>)}
               </>)}
             </div>
           )}

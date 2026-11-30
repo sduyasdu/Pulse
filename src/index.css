@@ -448,3 +448,51 @@ button:disabled {
     animation: none;
   }
 }
+
+/* Brief "here it is" pulse on a task box the reader was just taken to
+   (CanvasView `centerOnFeature`). The static ring is an inline style on the
+   box, so under reduced motion — where this block is skipped entirely — the
+   box still shows a ring, just without the pulse.
+
+   Two identically-shaped keyframes, swapped by the box's class, so calling it
+   again for the same task restarts the animation instead of being ignored. */
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-box--flash-a {
+    animation: canvas-box-flash-a 1.2s ease-out;
+  }
+  .canvas-box--flash-b {
+    animation: canvas-box-flash-b 1.2s ease-out;
+  }
+}
+
+@keyframes canvas-box-flash-a {
+  0%,
+  60% {
+    box-shadow:
+      0 0 0 3px #ee7240,
+      0 0 0 14px rgba(238, 114, 64, 0.4),
+      0 6px 14px rgba(15, 23, 42, 0.15);
+  }
+  30% {
+    box-shadow:
+      0 0 0 3px #ee7240,
+      0 0 0 6px rgba(238, 114, 64, 0.4),
+      0 6px 14px rgba(15, 23, 42, 0.15);
+  }
+}
+
+@keyframes canvas-box-flash-b {
+  0%,
+  60% {
+    box-shadow:
+      0 0 0 3px #ee7240,
+      0 0 0 14px rgba(238, 114, 64, 0.4),
+      0 6px 14px rgba(15, 23, 42, 0.15);
+  }
+  30% {
+    box-shadow:
+      0 0 0 3px #ee7240,
+      0 0 0 6px rgba(238, 114, 64, 0.4),
+      0 6px 14px rgba(15, 23, 42, 0.15);
+  }
+}

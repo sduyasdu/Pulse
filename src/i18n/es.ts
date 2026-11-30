@@ -706,6 +706,7 @@ export const es: Dict = {
   // details tab
   "details.taskDetails": "DETALLES DE LA TAREA",
   "details.duplicateTask": "Duplicar tarea",
+  "details.showOnCanvas": "Mostrar en el lienzo",
   "details.deleteTask": "Eliminar tarea",
   "details.deleteTaskMsg": "¿Eliminar «{title}»?",
   "details.thisTask": "esta tarea",
