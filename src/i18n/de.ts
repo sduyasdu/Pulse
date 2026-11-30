@@ -792,6 +792,7 @@ export const de: Dict = {
   "editor.numbered": "Nummerierte Liste",
   "editor.link": "Link (⌘K)",
   "editor.unlink": "Link entfernen",
+  "editor.openLink": "Link in neuem Tab öffnen",
   "editor.clear": "Formatierung entfernen",
   "editor.expand": "Editor vergrößern",
   "editor.collapse": "Editor verkleinern",

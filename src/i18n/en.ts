@@ -798,6 +798,7 @@ export const en = {
   "editor.numbered": "Numbered list",
   "editor.link": "Link (⌘K)",
   "editor.unlink": "Remove link",
+  "editor.openLink": "Open link in a new tab",
   "editor.clear": "Clear formatting",
   "editor.expand": "Expand the editor",
   "editor.collapse": "Shrink the editor",

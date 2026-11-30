@@ -251,6 +251,9 @@ button:disabled {
 .rich-editor a {
   color: #2563eb;
   text-decoration: underline;
+  /* Links open: plain click when read-only, ⌘/Ctrl-click or the link bar when
+     editing (RichTextEditor) — the hand says so instead of the text caret. */
+  cursor: pointer;
 }
 /* Preflight also strips heading sizes and quote/code styling, and a pasted
    screenshot would otherwise render at its natural pixel width in a 320px
