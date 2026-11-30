@@ -18,7 +18,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Move a task", text: "Drag its middle. Drop it on another epic's band to move it there." },
         { term: "Change dates", text: "Drag the left or right edge." },
-        { term: "Open a task", text: "Click it, then use the Details tab on the right." },
+        { term: "Open a task", text: "Click it, or search for it in the Tasks tab on the right." },
         { term: "Add a task", text: "Double-click empty canvas, or use + Task in the toolbar." },
       ],
     },
@@ -64,7 +64,7 @@ export const help: HelpDoc = {
       keywords: ["assign", "resource", "team", "who", "allocation", "utilisation", "utilization", "overload", "busy"],
       bullets: [
         { term: "Assign", text: "Drag a chip from Team onto a task — that's 100% of their time by default." },
-        { term: "% allocation", text: "Per person, per task, in the Details tab. 50% means half their day." },
+        { term: "% allocation", text: "Per person, per task, in the Tasks tab. 50% means half their day." },
         { term: "Capacity", text: "A person's occupation limit, set in the Capacity tab. Load above it shows red." },
         { term: "Assignment panel", text: "The bottom panel: one row per person, time-aligned with the canvas." },
         { term: "★ lead", text: "Marks who leads a task. A Scoped Editor can edit the tasks they lead." },
@@ -96,7 +96,7 @@ export const help: HelpDoc = {
         "per task; people cost is worked out from assignments and hourly rates.",
       keywords: ["money", "budget", "price", "salary", "pay", "rate", "hourly", "tokens", "ai", "spend", "timesheet", "hours", "usd", "dollars"],
       bullets: [
-        { term: "AI costs", text: "Add them on a task in the Details tab: tokens and what was spent." },
+        { term: "AI costs", text: "Add them on a task in the Tasks tab: tokens and what was spent." },
         { term: "Unit cost", text: "Worked out from what you entered, not from a price list — so it's your real rate." },
         { term: "People costs", text: "Hours × hourly cost, where hours come from the assignment and the task's length." },
         { term: "Hourly rates", text: "Set in the Capacity tab. Visible to Beat admins only, like the costs derived from them." },

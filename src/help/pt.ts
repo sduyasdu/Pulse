@@ -22,7 +22,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Mover uma tarefa", text: "Arraste pelo meio. Solte na faixa de outro epic para movê-la para lá." },
         { term: "Mudar datas", text: "Arraste a borda esquerda ou direita." },
-        { term: "Abrir uma tarefa", text: "Clique nela e use a aba Detalhes à direita." },
+        { term: "Abrir uma tarefa", text: "Clique nela ou procure-a na aba Tarefas, à direita." },
         { term: "Adicionar uma tarefa", text: "Duplo clique no canvas vazio, ou + Tarefa na barra de ferramentas." },
       ],
     },
@@ -67,7 +67,7 @@ export const help: HelpDoc = {
       keywords: ["atribuir", "recurso", "equipe", "quem", "alocacao", "utilizacao", "sobrecarga", "ocupado"],
       bullets: [
         { term: "Atribuir", text: "Arraste um chip da aba Equipe até a tarefa — por padrão são 100% do tempo da pessoa." },
-        { term: "% de alocação", text: "Por pessoa e por tarefa, na aba Detalhes. 50% é meio expediente." },
+        { term: "% de alocação", text: "Por pessoa e por tarefa, na aba Tarefas. 50% é meio expediente." },
         { term: "Capacidade", text: "O limite de ocupação da pessoa, definido na aba Capacidade. Acima disso aparece em vermelho." },
         { term: "Painel de atribuição", text: "O painel inferior: uma linha por pessoa, alinhada no tempo com o canvas." },
         { term: "★ líder", text: "Marca quem lidera a tarefa. Um Scoped Editor pode editar as tarefas que lidera." },
@@ -99,7 +99,7 @@ export const help: HelpDoc = {
         "IA é registrado por tarefa; o custo de pessoas vem das atribuições e das taxas por hora.",
       keywords: ["dinheiro", "orcamento", "preco", "salario", "folha de pagamento", "taxa", "por hora", "tokens", "ia", "gasto", "horas", "usd", "dolares"],
       bullets: [
-        { term: "Custos de IA", text: "Adicione na tarefa, na aba Detalhes: tokens e o que foi gasto." },
+        { term: "Custos de IA", text: "Adicione na tarefa, na aba Tarefas: tokens e o que foi gasto." },
         { term: "Custo unitário", text: "Calculado a partir do que você lançou, não de uma tabela de preços — é a sua taxa real." },
         { term: "Custos de pessoas", text: "Horas × custo por hora, com as horas vindo da atribuição e da duração da tarefa." },
         { term: "Taxas por hora", text: "Definidas na aba Capacidade. Visíveis apenas para administradores do Beat, como os custos derivados delas." },

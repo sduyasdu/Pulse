@@ -37,11 +37,12 @@ import { HelpDrawer } from "@/components/help/HelpDrawer";
 import { TeamTab } from "@/components/leftPanel/TeamTab";
 import { EpicsTab } from "@/components/leftPanel/EpicsTab";
 import { DetailsTab, type TaskAccess } from "@/components/leftPanel/DetailsTab";
+import { TasksTab } from "@/components/leftPanel/TasksTab";
 import { StoreToasts } from "@/components/shared/StoreToasts";
 import { SubtaskDragGhost } from "@/components/shared/subtaskDrag";
 import { ActivityTab } from "@/components/leftPanel/ActivityTab";
 
-type RightTab = "epics" | "details" | "team" | "activity";
+type RightTab = "tasks" | "epics" | "team" | "activity";
 
 export function PulsePage() {
   const { pulseId } = useParams<{ pulseId: string }>();
@@ -291,7 +292,7 @@ export function PulsePage() {
   const [referenceDay, setReferenceDay] = useState(() => todayIndex());
   const [density, setDensity] = useState<Density>("week");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [rightTab, setRightTab] = useState<RightTab>("team");
+  const [rightTab, setRightTab] = useState<RightTab>("tasks");
   // Which epic the Epics tab highlights. Set when one is created, so the
   // tab opens on it rather than leaving the reader to find it in the list.
   const [selectedEpicId, setSelectedEpicId] = useState<string | null>(null);
@@ -472,16 +473,12 @@ export function PulsePage() {
   // last 400ms of movement, and the only one that catches a vertical scroll.
   useEffect(() => () => writeView(), [writeView]);
 
-  useEffect(() => {
-    if (!selectedId) setRightTab((t) => (t === "details" ? "team" : t));
-  }, [selectedId]);
-
   const selectedFeature = features.find((f) => f.id === selectedId) ?? null;
   const graph = graphConfigOf(pulse);
 
   const handleSelect = useCallback((id: string | null) => {
     setSelectedId(id);
-    if (id) setRightTab("details");
+    if (id) setRightTab("tasks");
   }, []);
 
   const weekends = useMemo(() => {
@@ -546,7 +543,7 @@ export function PulsePage() {
     if (!id) return;
     markAdded(id);
     handleSelect(id);
-    setRightTab("details");
+    setRightTab("tasks");
   };
   const handleAddEpic = async () => {
     // The canvas places the epic where the reader is looking, so prefer it. But
@@ -723,7 +720,7 @@ export function PulsePage() {
               <button onClick={toggleSidebar} title={t("panel.collapsePanel")} className="no-press" style={{ color: "#64748B", padding: "0 8px", flexShrink: 0, display: "flex", alignItems: "center" }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
               </button>
-              {(["epics", "details", "team", "activity"] as RightTab[]).map((tab) => (
+              {(["tasks", "epics", "team", "activity"] as RightTab[]).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setRightTab(tab)}
@@ -735,7 +732,7 @@ export function PulsePage() {
                 </button>
               ))}
             </div>
-            <div className="flex-1 overflow-y-auto">
+            <div className={rightTab === "tasks" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "flex-1 overflow-y-auto"}>
               {rightTab === "team" ? (
                 <TeamTab canEdit={canEdit} filterResource={filterResource} setFilterResource={setFilterResource} />
               ) : rightTab === "epics" ? (
@@ -752,21 +749,29 @@ export function PulsePage() {
                 />
               ) : rightTab === "activity" ? (
                 <ActivityTab />
-              ) : !selectedFeature ? (
-                <div className="p-6 text-center text-sm" style={{ color: "#64748B" }}>{t("panel.selectBox")}</div>
               ) : (
-                <DetailsTab
-                  feature={selectedFeature}
-                  canEdit={canEditFeature(selectedFeature)}
-                  canEditTarget={canEditFeature}
-                  access={taskAccess(selectedFeature)}
-                  hideComments
-                  onClose={() => handleSelect(null)}
-                  onLocate={() => handleLocate(selectedFeature.id)}
-                  onDuplicate={async () => {
-                    const newId = await duplicateFeature(selectedFeature.id);
-                    if (newId) handleSelect(newId);
-                  }}
+                <TasksTab
+                  features={features}
+                  epics={epics}
+                  selectedId={selectedId}
+                  onSelect={handleSelect}
+                  details={
+                    selectedFeature && (
+                      <DetailsTab
+                        feature={selectedFeature}
+                        canEdit={canEditFeature(selectedFeature)}
+                        canEditTarget={canEditFeature}
+                        access={taskAccess(selectedFeature)}
+                        hideComments
+                        onClose={() => handleSelect(null)}
+                        onLocate={() => handleLocate(selectedFeature.id)}
+                        onDuplicate={async () => {
+                          const newId = await duplicateFeature(selectedFeature.id);
+                          if (newId) handleSelect(newId);
+                        }}
+                      />
+                    )
+                  }
                 />
               )}
             </div>

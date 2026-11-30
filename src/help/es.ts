@@ -22,7 +22,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Mover una tarea", text: "Arrastrá desde el centro. Soltala sobre la banda de otro epic para moverla ahí." },
         { term: "Cambiar fechas", text: "Arrastrá el borde izquierdo o derecho." },
-        { term: "Abrir una tarea", text: "Hacé clic y usá la pestaña Detalles a la derecha." },
+        { term: "Abrir una tarea", text: "Hacé clic en ella o buscala en la pestaña Tareas, a la derecha." },
         { term: "Agregar una tarea", text: "Doble clic en el lienzo vacío, o + Tarea en la barra de herramientas." },
       ],
     },
@@ -68,7 +68,7 @@ export const help: HelpDoc = {
       keywords: ["asignar", "recurso", "equipo", "quien", "dedicacion", "utilizacion", "sobrecarga", "ocupado"],
       bullets: [
         { term: "Asignar", text: "Arrastrá una ficha desde Equipo a una tarea: por defecto es el 100% de su tiempo." },
-        { term: "% de dedicación", text: "Por persona y por tarea, en la pestaña Detalles. 50% es media jornada." },
+        { term: "% de dedicación", text: "Por persona y por tarea, en la pestaña Tareas. 50% es media jornada." },
         { term: "Capacidad", text: "El límite de ocupación de cada persona, en la pestaña Capacidad. Por encima se ve en rojo." },
         { term: "Panel de asignación", text: "El panel inferior: una fila por persona, alineada en el tiempo con el lienzo." },
         { term: "★ líder", text: "Marca quién lidera una tarea. Un Scoped Editor puede editar las tareas que lidera." },
@@ -100,7 +100,7 @@ export const help: HelpDoc = {
         "gasto de IA se registra por tarea; el costo de personas sale de las asignaciones y las tarifas por hora.",
       keywords: ["dinero", "presupuesto", "precio", "sueldo", "salario", "nomina", "tarifa", "por hora", "tokens", "ia", "gasto", "horas", "usd", "dolares"],
       bullets: [
-        { term: "Costos de IA", text: "Se agregan en la tarea, en la pestaña Detalles: tokens y lo que se gastó." },
+        { term: "Costos de IA", text: "Se agregan en la tarea, en la pestaña Tareas: tokens y lo que se gastó." },
         { term: "Costo unitario", text: "Sale de lo que cargaste, no de una lista de precios, así que es tu tarifa real." },
         { term: "Costos de personas", text: "Horas × costo por hora, donde las horas salen de la asignación y del largo de la tarea." },
         { term: "Tarifas por hora", text: "Se definen en Capacidad. Sólo las ven los administradores del Beat, igual que los costos derivados." },

@@ -22,7 +22,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Spostare un'attività", text: "Trascinala dal centro. Rilasciala sulla fascia di un altro epic per spostarla lì." },
         { term: "Cambiare le date", text: "Trascina il bordo sinistro o destro." },
-        { term: "Aprire un'attività", text: "Cliccala e usa la scheda Dettagli sulla destra." },
+        { term: "Aprire un'attività", text: "Cliccala o cercala nella scheda Task sulla destra." },
         { term: "Aggiungere un'attività", text: "Doppio clic sulla tela vuota, oppure + Attività nella barra degli strumenti." },
       ],
     },
@@ -67,7 +67,7 @@ export const help: HelpDoc = {
       keywords: ["assegnare", "risorsa", "team", "chi", "allocazione", "utilizzo", "sovraccarico", "occupato"],
       bullets: [
         { term: "Assegnare", text: "Trascina un chip da Team su un'attività: per impostazione predefinita è il 100% del suo tempo." },
-        { term: "% di allocazione", text: "Per persona e per attività, nella scheda Dettagli. 50% significa mezza giornata." },
+        { term: "% di allocazione", text: "Per persona e per attività, nella scheda Task. 50% significa mezza giornata." },
         { term: "Capacità", text: "Il limite di occupazione di una persona, impostato nella scheda Capacità. Oltre quello si vede in rosso." },
         { term: "Pannello di assegnazione", text: "Il pannello in basso: una riga per persona, allineata nel tempo con la tela." },
         { term: "★ responsabile", text: "Indica chi guida un'attività. Uno Scoped Editor può modificare le attività che guida." },
@@ -99,7 +99,7 @@ export const help: HelpDoc = {
         "è registrata per attività; il costo delle persone si ricava da assegnazioni e tariffe orarie.",
       keywords: ["denaro", "budget", "prezzo", "stipendio", "paga", "tariffa", "oraria", "token", "ia", "spesa", "ore", "usd", "dollari"],
       bullets: [
-        { term: "Costi di IA", text: "Si aggiungono sull'attività, nella scheda Dettagli: token e quanto è stato speso." },
+        { term: "Costi di IA", text: "Si aggiungono sull'attività, nella scheda Task: token e quanto è stato speso." },
         { term: "Costo unitario", text: "Ricavato da ciò che hai inserito, non da un listino: è quindi la tua tariffa reale." },
         { term: "Costi delle persone", text: "Ore × costo orario, dove le ore vengono dall'assegnazione e dalla durata dell'attività." },
         { term: "Tariffe orarie", text: "Si impostano nella scheda Capacità. Visibili solo agli amministratori del Beat, come i costi che ne derivano." },

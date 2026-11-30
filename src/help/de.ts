@@ -24,7 +24,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Aufgabe verschieben", text: "In der Mitte ziehen. Auf das Band eines anderen Epics ziehen, um sie dorthin zu verschieben." },
         { term: "Daten ändern", text: "Den linken oder rechten Rand ziehen." },
-        { term: "Aufgabe öffnen", text: "Anklicken und rechts den Reiter Details verwenden." },
+        { term: "Aufgabe öffnen", text: "Anklicken oder rechts im Reiter Aufgaben danach suchen." },
         { term: "Aufgabe hinzufügen", text: "Doppelklick auf die leere Fläche, oder + Aufgabe in der Werkzeugleiste." },
       ],
     },
@@ -69,7 +69,7 @@ export const help: HelpDoc = {
       keywords: ["zuweisen", "ressource", "team", "wer", "zuteilung", "auslastung", "uberlastung", "beschaftigt"],
       bullets: [
         { term: "Zuweisen", text: "Zieh einen Chip aus dem Team auf eine Aufgabe — standardmäßig sind das 100 % ihrer Zeit." },
-        { term: "% Zuteilung", text: "Pro Person und Aufgabe, im Reiter Details. 50 % heißt ein halber Arbeitstag." },
+        { term: "% Zuteilung", text: "Pro Person und Aufgabe, im Reiter Aufgaben. 50 % heißt ein halber Arbeitstag." },
         { term: "Kapazität", text: "Die Auslastungsgrenze einer Person, im Reiter Kapazität. Darüber wird es rot." },
         { term: "Zuweisungs-Panel", text: "Das untere Panel: eine Zeile pro Person, zeitlich zur Arbeitsfläche ausgerichtet." },
         { term: "★ Leitung", text: "Markiert, wer eine Aufgabe leitet. Ein Scoped Editor darf die von ihm geleiteten Aufgaben bearbeiten." },
@@ -101,7 +101,7 @@ export const help: HelpDoc = {
         "KI-Ausgaben werden pro Aufgabe erfasst; Personalkosten ergeben sich aus Zuweisungen und Stundensätzen.",
       keywords: ["geld", "budget", "preis", "gehalt", "lohn", "satz", "stundensatz", "tokens", "ki", "ausgaben", "stunden", "usd", "dollar"],
       bullets: [
-        { term: "KI-Kosten", text: "An der Aufgabe im Reiter Details eintragen: Tokens und was ausgegeben wurde." },
+        { term: "KI-Kosten", text: "An der Aufgabe im Reiter Aufgaben eintragen: Tokens und was ausgegeben wurde." },
         { term: "Stückkosten", text: "Errechnet aus dem, was du eingetragen hast, nicht aus einer Preisliste — also dein echter Satz." },
         { term: "Personalkosten", text: "Stunden × Stundenkosten, wobei die Stunden aus Zuweisung und Aufgabendauer kommen." },
         { term: "Stundensätze", text: "Im Reiter Kapazität. Nur für Beat-Administratoren sichtbar, ebenso die daraus abgeleiteten Kosten." },

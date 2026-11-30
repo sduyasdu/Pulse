@@ -22,7 +22,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Déplacer une tâche", text: "Faites glisser depuis le milieu. Déposez-la sur la bande d'un autre epic pour l'y déplacer." },
         { term: "Changer les dates", text: "Faites glisser le bord gauche ou droit." },
-        { term: "Ouvrir une tâche", text: "Cliquez dessus, puis utilisez l'onglet Détails à droite." },
+        { term: "Ouvrir une tâche", text: "Cliquez dessus, ou cherchez-la dans l'onglet Tâches à droite." },
         { term: "Ajouter une tâche", text: "Double-cliquez sur le canevas vide, ou + Tâche dans la barre d'outils." },
       ],
     },
@@ -67,7 +67,7 @@ export const help: HelpDoc = {
       keywords: ["affecter", "ressource", "equipe", "qui", "allocation", "utilisation", "surcharge", "occupe"],
       bullets: [
         { term: "Affecter", text: "Faites glisser une pastille depuis Équipe sur une tâche — c'est 100 % de son temps par défaut." },
-        { term: "% d'allocation", text: "Par personne et par tâche, dans l'onglet Détails. 50 % correspond à une demi-journée." },
+        { term: "% d'allocation", text: "Par personne et par tâche, dans l'onglet Tâches. 50 % correspond à une demi-journée." },
         { term: "Capacité", text: "La limite d'occupation d'une personne, définie dans l'onglet Capacité. Au-delà, l'affichage passe au rouge." },
         { term: "Panneau d'affectation", text: "Le panneau du bas : une ligne par personne, alignée dans le temps avec le canevas." },
         { term: "★ référent", text: "Indique qui pilote une tâche. Un Scoped Editor peut modifier les tâches qu'il pilote." },
@@ -99,7 +99,7 @@ export const help: HelpDoc = {
         "La dépense d'IA est enregistrée par tâche ; le coût des personnes se déduit des affectations et des taux horaires.",
       keywords: ["argent", "budget", "prix", "salaire", "paie", "taux", "horaire", "tokens", "ia", "depense", "heures", "usd", "dollars"],
       bullets: [
-        { term: "Coûts d'IA", text: "À saisir sur une tâche dans l'onglet Détails : tokens et montant dépensé." },
+        { term: "Coûts d'IA", text: "À saisir sur une tâche dans l'onglet Tâches : tokens et montant dépensé." },
         { term: "Coût unitaire", text: "Calculé à partir de ce que vous avez saisi, pas d'un tarif catalogue — c'est donc votre coût réel." },
         { term: "Coûts des personnes", text: "Heures × coût horaire, les heures venant de l'affectation et de la durée de la tâche." },
         { term: "Taux horaires", text: "Définis dans l'onglet Capacité. Visibles uniquement par les administrateurs du Beat, comme les coûts qui en découlent." },
