@@ -8,7 +8,10 @@ import { useAuthStore } from "@/stores/authStore";
 import { PresenceBar } from "@/components/presence/PresenceBar";
 import { NotificationsBell } from "@/components/notifications/NotificationsBell";
 import { todayIndex } from "@/domain/dateUtils";
-import type { Feature, Pulse, PulseRole } from "@/types";
+import type { Epic, Feature, Pulse, PulseRole } from "@/types";
+import { newEpicSpan } from "@/domain/layout";
+import { BASE_DAY_WIDTH, DENSITY_DAY_PX } from "@/domain/constants";
+import { EpicsTab } from "@/components/leftPanel/EpicsTab";
 import { DetailsTab, type TaskAccess } from "@/components/leftPanel/DetailsTab";
 import { StoreToasts } from "@/components/shared/StoreToasts";
 import { SubtaskDragGhost } from "@/components/shared/subtaskDrag";
@@ -31,17 +34,21 @@ interface MobilePulseViewProps {
   canEditFeature: (f: Feature) => boolean;
   /** What else the caller may do to a task (Ownership-Spec §3). */
   taskAccess?: (f: Feature) => TaskAccess;
+  /** Per-epic edit gate and per-epic "may add a task here" gate (Ownership-Spec §3, OW4). */
+  canEditEpic?: (e: Epic) => boolean;
+  canCreateInEpic?: (epicId: string) => boolean;
   myRole: PulseRole;
   uid: string;
   onUnarchive: () => void;
 }
 
-type Tab = "tasks" | "team" | "activity";
+type Tab = "tasks" | "epics" | "team" | "activity";
 
-export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, myRole, uid, onUnarchive }: MobilePulseViewProps) {
+export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, canEditEpic, canCreateInEpic, myRole, uid, onUnarchive }: MobilePulseViewProps) {
   const t = useT();
   const TABS: { id: Tab; label: string; icon: string }[] = [
     { id: "tasks", label: t("mobile.tasks"), icon: "checklist" },
+    { id: "epics", label: t("mobile.epics"), icon: "view_agenda" },
     { id: "team", label: t("mobile.team"), icon: "group" },
     { id: "activity", label: t("mobile.activity"), icon: "timeline" },
   ];
@@ -49,6 +56,7 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, my
   const epics = usePulseStore((s) => s.epics);
   const resources = usePulseStore((s) => s.resources);
   const addFeature = usePulseStore((s) => s.addFeature);
+  const addEpic = usePulseStore((s) => s.addEpic);
   const duplicateFeature = usePulseStore((s) => s.duplicateFeature);
 
   const navigate = useNavigate();
@@ -61,6 +69,11 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, my
   // HL5: mobile has no toolbar, so help lives in the header beside comments.
   const [showHelp, setShowHelp] = useState(false);
   const [myTasksOnly, setMyTasksOnly] = useState(false);
+  // The Epics tab's filter. It narrows the Tasks tab too (list and board), so
+  // the same control is not a no-op on a phone, where there is no canvas.
+  const [epicFilter, setEpicFilter] = useState<Set<string>>(new Set());
+  const [selectedEpicId, setSelectedEpicId] = useState<string | null>(null);
+  const epicIds = epicFilter.size > 0 ? epicFilter : null;
 
   // "My Pulse": tasks involving a resource linked to my account.
   const myResourceIds = useMemo(() => resources.filter((r) => r.linkedUid === uid).map((r) => r.id), [resources, uid]);
@@ -83,6 +96,24 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, my
 
   const handleAdd = async () => {
     const id = await addFeature({ x: todayIndex(), y: 20 });
+    if (id) setSelectedId(id);
+  };
+
+  // No canvas on a phone to centre on, so a new epic goes below the existing
+  // bands (stacking over one is indistinguishable from nothing happening) at
+  // the default zoom, then the Epics list opens on it for naming.
+  const handleAddEpic = async () => {
+    const id = await addEpic(
+      Math.max(10, ...epics.map((e) => e.y1 + 24)),
+      newEpicSpan(todayIndex(), BASE_DAY_WIDTH * DENSITY_DAY_PX.week),
+    );
+    if (id) setSelectedEpicId(id);
+  };
+
+  const handleAddTaskToEpic = async (epicId: string) => {
+    const ep = epics.find((e) => e.id === epicId);
+    if (!ep) return;
+    const id = await addFeature({ x: todayIndex(), y: ep.y0 + 12, duration: 8, work: 1, status: "planned", resources: [], epicId });
     if (id) setSelectedId(id);
   };
 
@@ -132,10 +163,21 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, my
               {v === "list" ? t("mobile.list") : t("mobile.board")}
             </button>
           ))}
+          {epicIds && (
+            <button
+              onClick={() => setEpicFilter(new Set())}
+              className="text-xs font-semibold rounded-full px-3 py-1 flex items-center gap-1 ml-auto"
+              style={{ background: "#FCEEE4", color: "#C2410C" }}
+              aria-label={t("epics.clearFilter", { n: epicIds.size })}
+            >
+              <Icon name="filter_alt" size={13} /> {epicIds.size}
+              <Icon name="close" size={12} />
+            </button>
+          )}
           <button
             onClick={() => setMyTasksOnly((v) => !v)}
             disabled={myResourceIds.length === 0}
-            className="text-xs font-semibold rounded-full px-3 py-1 flex items-center gap-1 ml-auto"
+            className={`text-xs font-semibold rounded-full px-3 py-1 flex items-center gap-1 ${epicIds ? "" : "ml-auto"}`}
             style={{ background: myTasksOnly ? "#EE7240" : "#F4F2EC", color: myTasksOnly ? "#FFFFFF" : "#64748B", opacity: myResourceIds.length === 0 ? 0.45 : 1 }}
             title={myResourceIds.length > 0 ? t("mobile.myTodoOn") : t("mobile.myTodoOff")}
           >
@@ -148,19 +190,33 @@ export function MobilePulseView({ pulse, canEdit, canEditFeature, taskAccess, my
       <div className="flex-1 overflow-y-auto" style={{ WebkitOverflowScrolling: "touch" }}>
         {tab === "tasks" &&
           (taskView === "list" ? (
-            <MobileTaskList features={features} epics={epics} resources={resources} onSelect={setSelectedId} myResourceIds={myFilter} />
+            <MobileTaskList features={features} epics={epics} resources={resources} onSelect={setSelectedId} myResourceIds={myFilter} epicIds={epicIds} />
           ) : (
-            <MobileBoard features={features} epics={epics} resources={resources} canEdit={canEdit} onSelect={setSelectedId} myResourceIds={myFilter} />
+            <MobileBoard features={features} epics={epics} resources={resources} canEdit={canEdit} onSelect={setSelectedId} myResourceIds={myFilter} epicIds={epicIds} />
           ))}
+        {tab === "epics" && (
+          <EpicsTab
+            canEdit={canEdit}
+            canEditEpic={canEditEpic}
+            canCreateInEpic={canCreateInEpic}
+            onAddTaskToEpic={(id) => void handleAddTaskToEpic(id)}
+            epicFilter={epicFilter}
+            setEpicFilter={setEpicFilter}
+            onAddEpic={() => void handleAddEpic()}
+            selectedEpicId={selectedEpicId}
+            onSelectEpic={setSelectedEpicId}
+          />
+        )}
         {tab === "team" && <TeamTab canEdit={canEdit} filterResource={null} setFilterResource={() => {}} />}
         {tab === "activity" && <ActivityTab />}
       </div>
 
-      {/* Floating add button (Tasks tab, editors only) */}
-      {tab === "tasks" && canEdit && (
+      {/* Floating add button (Tasks and Epics tabs, editors only): a task on
+          Tasks, an epic on Epics. Archived Pulses have canEdit false. */}
+      {(tab === "tasks" || tab === "epics") && canEdit && (
         <button
-          onClick={() => void handleAdd()}
-          aria-label={t("toolbar.addTask")}
+          onClick={() => void (tab === "epics" ? handleAddEpic() : handleAdd())}
+          aria-label={tab === "epics" ? t("toolbar.addEpic") : t("toolbar.addTask")}
           className="fixed rounded-full flex items-center justify-center"
           style={{ right: 18, bottom: 74, width: 52, height: 52, background: "#EE7240", color: "#fff", fontSize: 28, lineHeight: 1, boxShadow: "0 6px 16px rgba(238,114,64,0.45)", zIndex: 20 }}
         >

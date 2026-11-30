@@ -14,11 +14,13 @@ interface MobileTaskListProps {
   resources: Resource[];
   onSelect: (id: string) => void;
   myResourceIds?: string[] | null;
+  /** Epic filter from the Epics tab; null/empty = all epics. */
+  epicIds?: Set<string> | null;
 }
 
 const fmt = (day: number) => dateForDay(day).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-export function MobileTaskList({ features, epics, resources, onSelect, myResourceIds }: MobileTaskListProps) {
+export function MobileTaskList({ features, epics, resources, onSelect, myResourceIds, epicIds }: MobileTaskListProps) {
   const t = useT();
   const byId = Object.fromEntries(resources.map((r) => [r.id, r]));
   const pulse = usePulseStore((s) => s.pulse);
@@ -35,6 +37,7 @@ export function MobileTaskList({ features, epics, resources, onSelect, myResourc
   const q = query.trim().toLowerCase();
   const filtered = features.filter((f) => {
     if (!taskActiveInPeriod(f, datePeriod)) return false;
+    if (epicIds && !(f.epicId && epicIds.has(f.epicId))) return false;
     if (myResourceIds && !((f.resources || []).some((r) => myResourceIds.includes(r)) || (f.children || []).some((c) => (c.resources || []).some((r) => myResourceIds.includes(r))))) return false;
     if (!q) return true;
     if ((f.title || "").toLowerCase().includes(q)) return true;

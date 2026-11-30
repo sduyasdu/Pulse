@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "@/components/shared/Icon";
 import { usePulseStore, graphConfigOf, EPIC_PALETTE, DEFAULT_EPIC_NAME } from "@/stores/pulseStore";
 import { epicBandsFor, isNewEpic, sortEpicsForList } from "@/domain/layout";
@@ -6,6 +6,7 @@ import { useDebouncedText } from "@/hooks/useDebouncedText";
 import { useReorderAnimation } from "@/hooks/useReorderAnimation";
 import { confirmAt } from "@/stores/confirmStore";
 import { useT } from "@/i18n";
+import { useCoarsePointer } from "@/hooks/useIsMobile";
 import { cyclesOf, cycleOfTask, DONE_STATUS_ID } from "@/domain/constants";
 import { epicCycleApply } from "@/domain/cycleTemplate";
 import { remapSubtasksToCycle } from "@/domain/cycleBoard";
@@ -41,13 +42,15 @@ function EpicName({
 }: {
   name: string;
   disabled: boolean;
-  /** Focus and select on mount. Only ever true for an epic that was just
-   * created, which is also the only time its row is newly mounted — so this
-   * cannot steal focus from someone typing in another field. */
+  /** Focus and select when this turns true. True only for the selected epic
+   * while it still has the default name — in practice one just created — so it
+   * flips on from a user's own action and cannot steal focus from typing
+   * elsewhere. */
   autoFocus?: boolean;
   onCommit: (v: string) => void;
 }) {
   const t = useT();
+  const coarse = useCoarsePointer();
   const [local, onChange] = useDebouncedText(name, onCommit);
   const ref = useRef<HTMLInputElement | null>(null);
 
@@ -59,9 +62,14 @@ function EpicName({
     // Select rather than just focus: the field holds the placeholder name the
     // product chose, so the first keystroke should replace it, not append to it.
     el.select();
-    // Mount-only by intent — `autoFocus` is constant for a given row.
+    // On the false→true edge, not on mount: Firestore's local snapshot adds the
+    // row *before* addEpic's write is acknowledged and its id comes back, so the
+    // row is usually already mounted, unselected, when the selection arrives.
+    // A mount-only effect missed that and the new name was never focused.
+    // `autoFocus` is "selected and still the default name", so it only flips on
+    // for an epic that was just created (or one picked while still unnamed).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoFocus]);
 
   return (
     <input
@@ -72,7 +80,8 @@ function EpicName({
       placeholder={t("epics.namePlaceholder")}
       title={local || t("epics.namePlaceholder")}
       className="min-w-0 flex-1 bg-transparent text-sm"
-      style={{ color: "#1F2330", border: "none", outline: "none" }}
+      // 16px on touch: iOS zooms the page on focus into anything smaller.
+      style={{ color: "#1F2330", border: "none", outline: "none", ...(coarse ? { fontSize: 16, padding: "6px 0" } : null) }}
     />
   );
 }
@@ -91,6 +100,10 @@ function EpicName({
  */
 export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpic, epicFilter, setEpicFilter, onAddEpic, selectedEpicId, onSelectEpic }: EpicsTabProps) {
   const t = useT();
+  // Touch gets 32-40px targets and 16px text; a fine pointer keeps the dense
+  // desktop sizing untouched.
+  const coarse = useCoarsePointer();
+  const tap: CSSProperties | undefined = coarse ? { padding: 9 } : undefined;
   const epics = usePulseStore((s) => s.epics);
   const resources = usePulseStore((s) => s.resources);
   const features = usePulseStore((s) => s.features);
@@ -182,10 +195,10 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("epics.searchPlaceholder")}
             className="min-w-0 flex-1 bg-transparent py-1.5 text-xs"
-            style={{ color: "#1F2330", outline: "none" }}
+            style={{ color: "#1F2330", outline: "none", ...(coarse ? { fontSize: 16, padding: "9px 0" } : null) }}
           />
           {query && (
-            <button onClick={() => setQuery("")} className="no-press" title={t("epics.clearSearch")} aria-label={t("epics.clearSearch")} style={{ color: "#64748B", display: "flex" }}>
+            <button onClick={() => setQuery("")} className="no-press" title={t("epics.clearSearch")} aria-label={t("epics.clearSearch")} style={{ color: "#64748B", display: "flex", ...tap }}>
               <Icon name="close" size={13} />
             </button>
           )}
@@ -194,7 +207,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
           <button
             onClick={onAddEpic}
             className="hoverable mono flex flex-shrink-0 items-center gap-1 rounded px-2 py-1 text-xs font-semibold"
-            style={{ background: "#F7E8DA", color: "#D85A28" }}
+            style={{ background: "#F7E8DA", color: "#D85A28", ...(coarse ? { minHeight: 40 } : null) }}
             title={t("toolbar.addEpic")}
           >
             <Icon name="view_agenda" size={13} /> {t("toolbar.addEpic")}
@@ -253,7 +266,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                     title={t("epics.color")}
                     aria-label={t("epics.color")}
                     className="no-press flex-shrink-0 rounded"
-                    style={{ width: 14, height: 14, background: ep.color, border: "1px solid rgba(15,23,42,0.15)", cursor: editable ? "pointer" : "default" }}
+                    style={{ width: coarse ? 26 : 14, height: coarse ? 26 : 14, background: ep.color, border: "1px solid rgba(15,23,42,0.15)", cursor: editable ? "pointer" : "default" }}
                   />
                   <EpicName
                     name={ep.name}
@@ -279,7 +292,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                       title={t("epics.addTask")}
                       aria-label={t("epics.addTask")}
                       className="no-press hoverable flex flex-shrink-0 items-center rounded"
-                      style={{ color: "#94A3B8" }}
+                      style={{ color: "#94A3B8", ...tap }}
                     >
                       <Icon name="add" size={14} />
                     </button>
@@ -290,7 +303,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                     aria-label={filtered ? t("epics.filterOff") : t("epics.filterOn")}
                     aria-pressed={filtered}
                     className="no-press flex flex-shrink-0 items-center"
-                    style={{ color: filtered ? "#D85A28" : "#94A3B8" }}
+                    style={{ color: filtered ? "#D85A28" : "#94A3B8", ...tap }}
                   >
                     <Icon name="filter_alt" size={14} />
                   </button>
@@ -304,7 +317,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                       title={t("canvas.deleteEpic")}
                       aria-label={t("canvas.deleteEpic")}
                       className="no-press flex flex-shrink-0 items-center"
-                      style={{ color: "#94A3B8" }}
+                      style={{ color: "#94A3B8", ...tap }}
                     >
                       <Icon name="delete" size={14} />
                     </button>
@@ -322,7 +335,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                       value={ep.cycleId ?? defaultCycleId}
                       onChange={(e) => changeEpicCycle(ep.id, e.target.value)}
                       className="mono min-w-0 flex-1 rounded border px-1 py-0.5 text-[10px]"
-                      style={{ borderColor: "#E2DFD9", background: "#FFFFFF", color: "#475569" }}
+                      style={{ borderColor: "#E2DFD9", background: "#FFFFFF", color: "#475569", ...(coarse ? { fontSize: 16, padding: "6px 4px" } : null) }}
                     >
                       {cycles.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
@@ -343,7 +356,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                         disabled={!canEdit}
                         onChange={(e) => void patchEpic(ep.id, { owner: e.target.value || null })}
                         className="min-w-0 flex-1 rounded border px-1 py-0.5 text-xs"
-                        style={{ borderColor: stored.owner ? "#F5A524" : "#E2DFD9", background: canEdit ? "#FFFFFF" : "#F8FAFC", color: "#334155" }}
+                        style={{ borderColor: stored.owner ? "#F5A524" : "#E2DFD9", background: canEdit ? "#FFFFFF" : "#F8FAFC", color: "#334155", ...(coarse ? { fontSize: 16, padding: "6px 4px" } : null) }}
                       >
                         <option value="">{t("common.none")}</option>
                         {resources.map((r) => (
@@ -389,7 +402,7 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                 })()}
 
                 {paletteFor === ep.id && editable && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {EPIC_PALETTE.map((c) => (
                       <button
                         key={c}
@@ -401,8 +414,8 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                         aria-label={c}
                         className="no-press rounded"
                         style={{
-                          width: 18,
-                          height: 18,
+                          width: coarse ? 32 : 18,
+                          height: coarse ? 32 : 18,
                           background: c,
                           border: c === ep.color ? "2px solid #1F2330" : "1px solid rgba(15,23,42,0.15)",
                         }}

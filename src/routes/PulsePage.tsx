@@ -629,7 +629,7 @@ export function PulsePage() {
   // connection worth knowing about.
   if (isMobile) {
     return (
-      <MobilePulseView pulse={pulse} canEdit={canEdit} canEditFeature={canEditFeature} taskAccess={taskAccess} myRole={myRole} uid={uid!} onUnarchive={() => void handleUnarchive()} />
+      <MobilePulseView pulse={pulse} canEdit={canEdit} canEditFeature={canEditFeature} taskAccess={taskAccess} canEditEpic={canEditEpic} canCreateInEpic={canCreateInEpic} myRole={myRole} uid={uid!} onUnarchive={() => void handleUnarchive()} />
     );
   }
 

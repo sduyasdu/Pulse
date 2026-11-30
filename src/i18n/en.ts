@@ -806,6 +806,7 @@ export const en = {
 
   // ── mobile ──────────────────────────────────────────────────────────────────
   "mobile.tasks": "Tasks",
+  "mobile.epics": "Epics",
   "mobile.team": "Team",
   "mobile.activity": "Activity",
   "mobile.list": "list",

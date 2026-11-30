@@ -800,6 +800,7 @@ export const fr: Dict = {
 
   // mobile
   "mobile.tasks": "Tâches",
+  "mobile.epics": "Epics",
   "mobile.team": "Équipe",
   "mobile.activity": "Activité",
   "mobile.list": "liste",

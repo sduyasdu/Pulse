@@ -28,6 +28,8 @@ vi.mock("@/stores/pulseStore", async () => {
 });
 
 vi.mock("@/stores/confirmStore", () => ({ confirmAt: () => Promise.resolve(false) }));
+// jsdom has no matchMedia; the fine-pointer (desktop) branch is the one under test.
+vi.mock("@/hooks/useIsMobile", () => ({ useCoarsePointer: () => false }));
 
 const { EpicsTab } = await import("./EpicsTab");
 
