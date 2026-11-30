@@ -13,7 +13,7 @@ import { useTaskCascade } from "@/hooks/useTaskCascade";
 import { useT } from "@/i18n";
 import { orderForPainting } from "@/domain/taskCascade";
 import { boxHeight, staffingColor, workOf, estimateEffort, assignedEffort, allocOf, clamp as clampEffort } from "@/domain/graphEffort";
-import { epicAtBox, epicBandsFor, compactLayout, newEpicSpan, isNewEpic, revealScrollDelta } from "@/domain/layout";
+import { epicAtBox, epicBandsFor, epicBandRect, MIN_TASK_PX, compactLayout, newEpicSpan, isNewEpic, revealScrollDelta } from "@/domain/layout";
 import { resizeHandleSizes } from "@/domain/resizeHandles";
 import { resolveOverlaps } from "@/domain/overlap";
 import { FILTER_LEFT_MARGIN_PX, alignForCompaction, focusForSpan, spanOfFilter } from "@/domain/filterFocus";
@@ -1396,9 +1396,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               // is now given. Keying this on `count` meant such an epic was
               // drawn at a fixed 8px from the left edge instead, ignoring the
               // bounds it actually had.
-              const hasSpan = ep.minX != null && ep.maxX != null;
-              const bandLeft = hasSpan ? xForDay(ep.minX as number) - 8 : 8;
-              const bandWidth = hasSpan ? ((ep.maxX as number) - (ep.minX as number)) * dayWidth + 16 : 220;
+              const { left: bandLeft, width: bandWidth } = epicBandRect(
+                ep,
+                displayFeatures.filter((f) => f.epicId === ep.id),
+                { dayWidth, offsetX },
+              );
               // Shown despite the filter, exactly as a just-added task is.
               const epicExempt = !!alwaysShowEpicIds?.has(ep.id);
               // Created and not yet engaged with — see isNewEpic. Drives both
@@ -1494,7 +1496,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                       </button>
                     )}
                   </div>
-                  {epicEditable(ep.id) && (
+                  {epicEditable(ep.id) && ep.count === 0 && (
                     <>
                       <div onPointerDown={(e) => startEpicResize("top", ep, e)} title={t("canvas.resizeTop")} style={{ position: "absolute", top: -4, left: 12, right: 12, height: 8, cursor: "ns-resize", pointerEvents: "auto" }} />
                       <div onPointerDown={(e) => startEpicResize("bottom", ep, e)} title={t("canvas.resizeBottom")} style={{ position: "absolute", bottom: -4, left: 12, right: 12, height: 8, cursor: "ns-resize", pointerEvents: "auto" }} />
@@ -1543,7 +1545,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
             {displayFeatures.map((box) => {
               const meta = statusMetaInCycle(box.status, box, pulse);
               const left = xForDay(box.x);
-              const width = Math.max(box.duration * dayWidth, 34);
+              const width = Math.max(box.duration * dayWidth, MIN_TASK_PX);
               // Slide the name along the box when the box starts off the left,
               // so a long task says which task it is instead of filling the
               // screen anonymously. Zero for every box whose start is visible.

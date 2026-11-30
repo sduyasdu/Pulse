@@ -13,13 +13,25 @@ export interface EpicBand extends Epic {
 
 type BandFeature = Pick<Feature, "id" | "x" | "y" | "duration" | "epicId" | "work" | "effort" | "children" | "collapsed">;
 
+/** Narrowest a task box is ever drawn (px), however short its duration. */
+export const MIN_TASK_PX = 34;
+/** Horizontal margin between a populated epic band and its outermost tasks (px). */
+export const EPIC_PAD_X = 16;
+/** Narrowest a populated epic band is drawn (px), so its header fits. */
+export const EPIC_MIN_W = 160;
+/** Bottom margin under the lowest task in an epic band (px). */
+export const EPIC_PAD_BOTTOM = 16;
+
 /**
- * For each epic, fit its extent (both axes) to the features it contains:
- * a populated epic hugs its features' bounding box on every side, so it
- * tracks them as they move — including shrinking its top back down when the
- * topmost feature moves away from it. The stored ep.y0 is only the fallback
- * top for an *empty* epic; it does not floor a populated one. Manual
- * overrides (manualY0/Y1/MinX/MaxX) extend but never clip the auto-fit extent.
+ * For each epic, fit its extent to the features it contains. A populated epic
+ * is sized purely by its features, on every side, live: it grows AND shrinks as
+ * tasks move, resize, are added or removed. The stored manualY0/Y1/MinX/MaxX
+ * and ep.y0 are ignored for it. Horizontally, minX/maxX are the feature extent
+ * in days; the drawn width is computed in pixels by epicBandRect so the
+ * MIN_TASK_PX floor on task boxes is honoured at any zoom.
+ *
+ * Only a featureless epic keeps the manual overrides: ep.y0 is its top, its
+ * manual span (if any) its horizontal extent, and manualY0/Y1 extend its box.
  */
 export function epicBandsFor(
   epics: Epic[],
@@ -39,16 +51,48 @@ export function epicBandsFor(
       minX = Math.min(...feats.map((f) => f.x));
       maxX = Math.max(...feats.map((f) => f.x + f.duration));
       y0 = Math.min(...feats.map((f) => f.y - 30));
-      y1 = Math.max(y0 + (shrunk ? 54 : EPIC_MIN_H), ...feats.map((f) => f.y + bh(f) + 12));
+      y1 = Math.max(y0 + (shrunk ? 54 : EPIC_MIN_H), ...feats.map((f) => f.y + bh(f) + EPIC_PAD_BOTTOM));
+    } else {
+      if (!shrunk) {
+        if (ep.manualY0 != null) y0 = Math.min(y0, ep.manualY0);
+        if (ep.manualY1 != null) y1 = Math.max(y1, ep.manualY1);
+      }
+      minX = ep.manualMinX ?? undefined;
+      maxX = ep.manualMaxX ?? undefined;
     }
-    if (!shrunk) {
-      if (ep.manualY0 != null) y0 = Math.min(y0, ep.manualY0);
-      if (ep.manualY1 != null) y1 = Math.max(y1, ep.manualY1);
-    }
-    if (ep.manualMinX != null) minX = minX != null ? Math.min(minX, ep.manualMinX) : ep.manualMinX;
-    if (ep.manualMaxX != null) maxX = maxX != null ? Math.max(maxX, ep.manualMaxX) : ep.manualMaxX;
     return { ...ep, minX, maxX, y0, y1, count: feats.length };
   });
+}
+
+/**
+ * Screen rectangle (x only) of an epic band. Populated: hugs the tasks in
+ * pixels (each at least minTaskPx wide) plus padX each side, never narrower
+ * than minWidth (left stays anchored, the right edge extends). Featureless:
+ * the manual day span if given (-8/+16), else a fixed 8px / 220px box.
+ */
+export function epicBandRect(
+  band: { minX?: number; maxX?: number },
+  feats: { x: number; duration: number }[],
+  o: { dayWidth: number; offsetX: number; minTaskPx?: number; padX?: number; minWidth?: number },
+): { left: number; width: number } {
+  const { dayWidth, offsetX } = o;
+  const minTaskPx = o.minTaskPx ?? MIN_TASK_PX;
+  const padX = o.padX ?? EPIC_PAD_X;
+  const minWidth = o.minWidth ?? EPIC_MIN_W;
+  if (feats.length) {
+    let left = Infinity;
+    let right = -Infinity;
+    for (const f of feats) {
+      const fl = offsetX + f.x * dayWidth;
+      left = Math.min(left, fl);
+      right = Math.max(right, fl + Math.max(f.duration * dayWidth, minTaskPx));
+    }
+    return { left: left - padX, width: Math.max(right - left + padX * 2, minWidth) };
+  }
+  if (band.minX != null && band.maxX != null) {
+    return { left: offsetX + band.minX * dayWidth - 8, width: (band.maxX - band.minX) * dayWidth + 16 };
+  }
+  return { left: 8, width: 220 };
 }
 
 /**
