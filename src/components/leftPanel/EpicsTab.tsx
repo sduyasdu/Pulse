@@ -12,6 +12,7 @@ import { epicCycleApply } from "@/domain/cycleTemplate";
 import { remapSubtasksToCycle } from "@/domain/cycleBoard";
 import type { Cycle, Epic } from "@/types";
 import { CoOwnersField } from "@/components/shared/CoOwnersField";
+import { ResourceSelect } from "@/components/shared/ResourceSelect";
 
 interface EpicsTabProps {
   canEdit: boolean;
@@ -349,21 +350,21 @@ export function EpicsTab({ canEdit, canEditEpic, canCreateInEpic, onAddTaskToEpi
                     Editor sees it but cannot change it (OW5). */}
                 {selected && stored && (
                   <div className="mt-2 flex flex-col gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
-                    <label className="flex items-center gap-1.5">
-                      <span className="mono w-16 flex-shrink-0 text-[10px]" style={{ color: "#64748B" }}>{t("owners.owner")}</span>
-                      <select
-                        value={stored.owner ?? ""}
-                        disabled={!canEdit}
-                        onChange={(e) => void patchEpic(ep.id, { owner: e.target.value || null })}
-                        className="min-w-0 flex-1 rounded border px-1 py-0.5 text-xs"
-                        style={{ borderColor: stored.owner ? "#F5A524" : "#E2DFD9", background: canEdit ? "#FFFFFF" : "#F8FAFC", color: "#334155", ...(coarse ? { fontSize: 16, padding: "6px 4px" } : null) }}
-                      >
-                        <option value="">{t("common.none")}</option>
-                        {resources.map((r) => (
-                          <option key={r.id} value={r.id}>{r.name}</option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="flex items-start gap-1.5">
+                      <span className="mono w-16 flex-shrink-0 text-[10px]" style={{ color: "#64748B", paddingTop: 6 }}>{t("owners.owner")}</span>
+                      <div className="min-w-0 flex-1">
+                        <ResourceSelect
+                          resources={resources}
+                          value={stored.owner ?? null}
+                          disabled={!canEdit}
+                          onChange={(id) => void patchEpic(ep.id, { owner: id })}
+                          placeholder={t("owners.setOwner")}
+                          removeTitle={t("owners.removeOwner")}
+                          accent="#F5A524"
+                          ariaLabel={t("owners.owner")}
+                        />
+                      </div>
+                    </div>
                     <div>
                       <span className="mono text-[10px]" style={{ color: "#64748B" }}>{t("owners.coOwners")}</span>
                       <CoOwnersField

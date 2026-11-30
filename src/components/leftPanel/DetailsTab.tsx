@@ -33,6 +33,7 @@ import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/su
 import { showToast } from "@/stores/undoStore";
 import { useFullTextTip } from "@/components/shared/useFullTextTip";
 import { CoOwnersField } from "@/components/shared/CoOwnersField";
+import { ResourceSelect } from "@/components/shared/ResourceSelect";
 
 interface DetailsTabProps {
   feature: Feature;
@@ -340,18 +341,18 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
         </div>
         <div className="flex-1">
           <span className="mono text-xs" style={{ color: "#64748B" }}>{t("details.teamLeader")}</span>
-          <select
-            value={feature.lead || ""}
-            disabled={!canChangeOwnership}
-            onChange={(e) => void patchFeature(feature.id, { lead: e.target.value || null })}
-            className="mt-1 w-full text-sm border rounded px-2 py-1.5"
-            style={{ borderColor: feature.lead ? "#F5A524" : "#E2DFD9" }}
-          >
-            <option value="">{t("common.none")}</option>
-            {(feature.resources || []).map((r) => (
-              <option key={r} value={r}>★ {resources.find((x) => x.id === r)?.name || r}</option>
-            ))}
-          </select>
+          <div className="mt-1">
+            <ResourceSelect
+              resources={(feature.resources || []).map((id) => resources.find((x) => x.id === id)).filter((r): r is Resource => !!r)}
+              value={feature.lead || null}
+              disabled={!canChangeOwnership}
+              onChange={(id) => void patchFeature(feature.id, { lead: id })}
+              placeholder={t("details.setLeader")}
+              removeTitle={t("details.removeLeader")}
+              accent="#F5A524"
+              ariaLabel={t("details.teamLeader")}
+            />
+          </div>
           {(feature.resources || []).length === 0 && <div className="mono text-xs mt-1" style={{ color: "#78859A" }}>{t("details.assignFirst")}</div>}
         </div>
       </div>
@@ -529,7 +530,7 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
                     <div className="mt-1.5">
                       <span className="mono" style={{ fontSize: 9, color: "#64748B" }}>{t("details.responsible")}</span>
                       <div className="mt-1">
-                        <ResponsibleSelect
+                        <ResourceSelect
                           resources={resources}
                           value={respId}
                           disabled={!canEdit}
@@ -959,7 +960,7 @@ function SubtaskDates({ subtask, disabled, onPatch }: { subtask: Subtask; disabl
 }
 
 /** Status picker in the panel's standard dropdown shape (button + panel, same
- * as ResponsibleSelect) instead of a native <select>: a native option list
+ * as ResourceSelect) instead of a native <select>: a native option list
  * can't carry the status colour, and the colour is how the board is read. */
 function StatusSelect({
   statuses,
@@ -1015,75 +1016,6 @@ function StatusSelect({
             </div>
           </div>
         </>
-      )}
-    </div>
-  );
-}
-
-function ResponsibleSelect({ resources, value, disabled, onChange }: { resources: Resource[]; value: string | null; disabled: boolean; onChange: (id: string | null) => void }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const current = resources.find((r) => r.id === value) ?? null;
-  const query = q.trim().toLowerCase();
-  const filtered = resources.filter((r) => !query || r.name.toLowerCase().includes(query) || (r.type || "").toLowerCase().includes(query));
-  const pick = (id: string | null) => {
-    onChange(id);
-    setOpen(false);
-    setQ("");
-  };
-  const badge = (r: Resource, size: number) => <ResourceBadge resourceId={r.id} size={size} />;
-  return (
-    <div>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setOpen((o) => !o)}
-          // no-press: same reason as StatusSelect (full-width trigger; global scale drops edge clicks).
-          className={`no-press hoverable flex items-center gap-1.5 flex-1 border rounded px-2 py-1 ${disabled ? "cursor-default" : "cursor-pointer"}`}
-          style={{ borderColor: "#E2DFD9", background: disabled ? "#F8FAFC" : "#FFFFFF", minWidth: 0 }}
-        >
-          {current ? (
-            <>
-              {badge(current, 16)}
-              <span className="pointer-events-none text-xs truncate" style={{ color: "#334155" }}>{current.name}</span>
-            </>
-          ) : (
-            <span className="pointer-events-none text-xs" style={{ color: "#94A3B8" }}>{t("details.setResponsible")}</span>
-          )}
-          <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={13} className="pointer-events-none" style={{ marginLeft: "auto", color: "#94A3B8" }} />
-        </button>
-        {current && !disabled && (
-          <button onClick={() => pick(null)} title={t("details.removeResponsible")} className="flex-shrink-0 rounded" style={{ width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center", background: "#FDEBEC" }}>
-            <Icon name="close" size={12} style={{ color: "#9F1D23" }} />
-          </button>
-        )}
-      </div>
-      {open && !disabled && (
-        <div className="mt-1 rounded border" style={{ borderColor: "#E2DFD9", background: "#FFFFFF" }}>
-          <input
-            autoFocus
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t("filter.search")}
-            className="text-xs w-full px-2 py-1 border-b"
-            style={{ borderColor: "#F1F5F9", outline: "none" }}
-          />
-          <div style={{ maxHeight: 150, overflowY: "auto" }}>
-            <button onClick={() => pick(null)} className="flex items-center gap-1.5 w-full px-2 py-1 text-left">
-              <span className="text-xs" style={{ color: "#94A3B8" }}>{t("common.none")}</span>
-            </button>
-            {filtered.map((r) => (
-              <button key={r.id} onClick={() => pick(r.id)} className="flex items-center gap-1.5 w-full px-2 py-1 text-left" style={{ background: r.id === value ? "#FFF7F1" : undefined }}>
-                {badge(r, 16)}
-                <span className="text-xs truncate" style={{ color: "#334155" }}>{r.name}</span>
-                {r.type && <span className="mono" style={{ marginLeft: "auto", fontSize: 9, color: "#94A3B8" }}>{r.type}</span>}
-              </button>
-            ))}
-            {filtered.length === 0 && <div className="text-xs px-2 py-1.5" style={{ color: "#94A3B8" }}>{t("filter.noMatches")}</div>}
-          </div>
-        </div>
       )}
     </div>
   );

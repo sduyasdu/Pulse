@@ -20,6 +20,7 @@ vi.mock("./FeatureActivity", () => ({ FeatureActivity: () => null }));
 vi.mock("./FeatureCosts", () => ({ FeatureCosts: () => null }));
 vi.mock("@/components/shared/CoOwnersField", () => ({ CoOwnersField: () => null }));
 vi.mock("@/components/shared/Attachments", () => ({ Attachments: () => null }));
+vi.mock("@/hooks/useIsMobile", () => ({ useCoarsePointer: () => false, useIsMobile: () => false }));
 
 const { DetailsTab } = await import("./DetailsTab");
 
