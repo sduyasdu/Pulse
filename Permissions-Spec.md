@@ -122,6 +122,9 @@ Scenarios the three flat roles can't express — now realized by the four preset
 
 - **Per-epic / per-field ACLs.** Enforcing "edit only epic X" or "edit only field Y"
   needs a per-write ACL lookup / brittle field allow-list — deferred (P9).
+  *Partly superseded 2026-11-19:* edit rights that follow **ownership** (epic owner,
+  task/epic co-owners) shipped in `Ownership-Spec.md` (OW1–OW8) as one extra
+  `get()` of the task's epic. Arbitrary per-epic ACLs and per-field ACLs remain out.
 - **Object-level sharing with outsiders.** Membership stays whole-Beat; outsiders
   enter via a join link (Collaboration-Spec §3.1).
 
@@ -341,6 +344,11 @@ unconstrained list is refused wholesale. It is **not** "rules silently filter a 
 read"; that's not how Firestore lists work.
 
 ### 4.4 Task Lead — restricted **write** (clean)
+
+> **Superseded by `Ownership-Spec.md` §3–§4 (2026-11-19).** The role is now
+> labelled *Scoped Editor* (stored value still `taskLead`, OW1) and reaches tasks it
+> leads **or co-owns**, plus everything inside epics it owns or co-owns. The rule
+> below is the original, kept for the record.
 
 Full read (recommended §3.4) ⇒ no read/query constraints at all. The only change is the
 `features` **write** gate:

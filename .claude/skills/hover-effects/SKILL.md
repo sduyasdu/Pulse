@@ -44,6 +44,14 @@ consistent and intentional across the app instead of ad-hoc.
   `:active { scale(0.9) }`. **This rule is raw CSS and NOT gated**, so it is the
   one known place hover sticks on touch (see "Known gap" below). Don't copy that
   pattern.
+- **`useFullTextTip(text)`** — `src/components/shared/useFullTextTip.tsx`. The
+  full text of a **truncated** label (shown only when `scrollWidth >
+  clientWidth`), as a styled tip portalled to `body` so clipping containers
+  (canvas boxes) can't cut it off. Fine pointer: on hover after 300ms. Touch:
+  on the focus a tap gives (decided by that press's `pointerType`, not by
+  `(pointer: coarse)`, so hybrid devices get the right path). Used for subtask
+  titles on canvas rows and in the Details panel. Reach for it instead of a
+  `title` attribute, which waits ~1s, can't be styled, and never shows on touch.
 - **`.no-press`** — opts a button out of the scale transform (keeps brightness);
   for large/edge buttons where shrinking would drop the tap. **`.no-select`** —
   suppresses long-press callout on gesture surfaces.

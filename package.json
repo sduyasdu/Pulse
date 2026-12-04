@@ -17,7 +17,8 @@
     "test:layout": "node build/layoutProbe/measure.mjs",
     "shots": "node build/layoutProbe/shots.mjs",
     "test:sticky": "node build/layoutProbe/stickyLabel.check.mjs",
-    "test:reveal": "node build/layoutProbe/revealOnDrag.check.mjs"
+    "test:reveal": "node build/layoutProbe/revealOnDrag.check.mjs",
+    "test:subtasks": "node build/layoutProbe/subtaskMove.check.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

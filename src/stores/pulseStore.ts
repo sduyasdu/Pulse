@@ -5,7 +5,8 @@ import { subscribeCosts, createCost, updateCost, deleteCost, newCostId } from "@
 import { subscribeRates, setResourceRate, deleteResourceRate } from "@/services/firestore/rates";
 import { COSTS_ENABLED } from "@/domain/flags";
 import { subscribeEpics, createEpic, updateEpic, deleteEpic, newEpicId } from "@/services/firestore/epics";
-import { subscribeFeatures, createFeature, updateFeature, deleteFeature, newFeatureId } from "@/services/firestore/features";
+import { subscribeFeatures, createFeature, updateFeature, deleteFeature, newFeatureId, moveSubtaskBetween } from "@/services/firestore/features";
+import { newSubtaskId, planSubtaskMove } from "@/domain/subtaskMove";
 import {
   subscribeResources,
   createResource,
@@ -91,6 +92,10 @@ interface PulseStoreState {
   addSubtask: (featureId: string) => Promise<string>;
   patchSubtask: (featureId: string, subtaskId: string, patch: Partial<Subtask>) => Promise<void>;
   removeSubtask: (featureId: string, subtaskId: string) => Promise<void>;
+  /** Reorder (`fromId === toId`) or move a subtask to `toIndex` in `toId` —
+   * the index as it will be once the subtask has left (Subtask-Move-Spec §5).
+   * Resolves false when the write failed or there was nothing to do. */
+  moveSubtask: (fromId: string, subtaskId: string, toId: string, toIndex: number) => Promise<boolean>;
   toggleSubtaskResource: (featureId: string, subtaskId: string, resourceId: string) => Promise<void>;
 
   addAttachment: (featureId: string, title: string, url: string) => Promise<void>;
@@ -674,7 +679,7 @@ export const usePulseStore = create<PulseStoreState>((set, get) => ({
     const { pulseId, features } = get();
     const feature = features.find((f) => f.id === featureId);
     if (!pulseId || !feature) throw new Error("feature not found");
-    const id = `st-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const id = newSubtaskId();
     // CY10: a subtask inherits its parent's cycle and is not separately
     // assignable, so it starts in that cycle's first stage.
     const subtask: Subtask = {
@@ -711,6 +716,31 @@ export const usePulseStore = create<PulseStoreState>((set, get) => ({
     const patch: Partial<Feature> = { children: (feature.children || []).filter((c) => c.id !== subtaskId) };
     if (!(await write(set, () => updateFeature(pulseId, featureId, patch)))) return;
     recordSingle("Remove subtask", pulseId, patchOp("feature", featureId, asDoc(feature), patch));
+  },
+
+  moveSubtask: async (fromId, subtaskId, toId, toIndex) => {
+    const { pulseId, features, pulse } = get();
+    const from = features.find((f) => f.id === fromId);
+    const to = features.find((f) => f.id === toId);
+    if (!pulseId || !from || !to) return false;
+    const plan = planSubtaskMove(from, to, subtaskId, toIndex, pulse);
+    if (!plan) return false;
+    if (plan.kind === "reorder") {
+      const patch: Partial<Feature> = { children: plan.children };
+      if (!(await write(set, () => updateFeature(pulseId, fromId, patch)))) return false;
+      recordSingle("Reorder subtasks", pulseId, patchOp("feature", fromId, asDoc(from), patch));
+      return true;
+    }
+    if (!(await write(set, () => moveSubtaskBetween(pulseId, fromId, plan.fromChildren, toId, plan.toChildren)))) return false;
+    // ONE entry for both tasks (SM13). Target first, on purpose: undo applies
+    // ops in reverse and redo in order, one write at a time, so both directions
+    // add the subtask before removing it. A half-failed undo therefore leaves
+    // it in both tasks — visible, fixable — never in neither.
+    recordMany("Move subtask", pulseId, [
+      patchOp("feature", toId, asDoc(to), { children: plan.toChildren }),
+      patchOp("feature", fromId, asDoc(from), { children: plan.fromChildren }),
+    ]);
+    return true;
   },
 
   toggleSubtaskResource: async (featureId, subtaskId, resourceId) => {

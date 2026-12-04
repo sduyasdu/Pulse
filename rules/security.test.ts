@@ -231,6 +231,51 @@ describe("granular roles (Permissions-Spec §4)", () => {
     await assertFails(updateDoc(doc(bob, "pulses", "p1", "pulseMembers", "bob"), { role: "editor" }));
   });
 
+  // Subtask-Move-Spec SM10/SM14: a move between tasks is one writeBatch over
+  // both children arrays, and the rules are NOT changed for it. The claim that
+  // it can never duplicate or lose a subtask rests on the batch failing whole
+  // when either doc is refused — pinned here, both the allow and the deny.
+  describe("subtask move — one batch over two tasks", () => {
+    const sub = { id: "s1", title: "Draft copy", status: "planned", resources: [] };
+    async function seedMoveFixture() {
+      await seedLeadFixture();
+      await seed(async (db) => {
+        await setDoc(doc(db, "pulses", "p1", "features", "f_led"), { title: "led", x: 0, y: 0, duration: 1, status: "planned", resources: [], leadUid: "lee", assignedUids: ["lee"], children: [sub] });
+        await setDoc(doc(db, "pulses", "p1", "features", "f_led2"), { title: "led2", x: 0, y: 0, duration: 1, status: "planned", resources: [], leadUid: "lee", assignedUids: ["lee"], children: [] });
+        await setDoc(doc(db, "pulses", "p1", "pulseMembers", "ed"), { uid: "ed", email: "ed@example.com", role: "editor", joinedAt: Date.now(), caps: { ...leadCaps, editScope: "all" } });
+      });
+    }
+    const move = (db: Firestore, from: string, to: string) => {
+      const b = writeBatch(db);
+      b.update(doc(db, "pulses", "p1", "features", from), { children: [] });
+      b.update(doc(db, "pulses", "p1", "features", to), { children: [sub] });
+      return b.commit();
+    };
+    const childrenOf = async (id: string) => {
+      let out: unknown;
+      await seed(async (db) => { out = (await getDoc(doc(db, "pulses", "p1", "features", id))).data()?.children; });
+      return out;
+    };
+
+    it("an editor may move a subtask between any two tasks", async () => {
+      await seedMoveFixture();
+      await assertSucceeds(move(dbAs("ed", "ed@example.com"), "f_led", "f_other"));
+      expect(await childrenOf("f_other")).toEqual([sub]);
+    });
+
+    it("a Task Lead may move between two tasks they lead", async () => {
+      await seedMoveFixture();
+      await assertSucceeds(move(dbAs("lee", "lee@example.com"), "f_led", "f_led2"));
+    });
+
+    it("a Task Lead moving into a task they don't lead is refused WHOLE — the source keeps it", async () => {
+      await seedMoveFixture();
+      await assertFails(move(dbAs("lee", "lee@example.com"), "f_led", "f_other"));
+      expect(await childrenOf("f_led")).toEqual([sub]);
+      expect(await childrenOf("f_other")).toBeUndefined();
+    });
+  });
+
   const beatCaps = { readScope: "beat", editScope: "none", editEpics: false, editResources: false, editConfig: false, comment: true, invite: false, manageMembers: false, deletePulse: false };
 
   async function seedBeatFixture() {
@@ -1717,3 +1762,133 @@ describe("an editor cannot mint an owner through an invite", () => {
   });
 });
 
+
+// Ownership-Spec §3–§4: the Scoped Editor (stored `taskLead`) reaches tasks they
+// lead or co-own, and everything inside an epic they own or co-own. Naming a
+// viewer grants nothing (OW2). Both the deny side and the allow side are here —
+// the allow side is where an over-broad gate breaks the deletePulse cascade.
+describe("ownership scope (Ownership-Spec §3)", () => {
+  const scopedCaps = { readScope: "all", editScope: "lead", editEpics: false, editResources: false, editConfig: false, comment: true, invite: false, manageMembers: false, deletePulse: false };
+  const task = (over: Record<string, unknown> = {}) => ({ title: "t", x: 0, y: 0, duration: 1, status: "planned", resources: [], leadUid: null, coOwnerUids: [], epicId: null, ...over });
+  const epic = (over: Record<string, unknown> = {}) => ({ name: "e", color: "#000", y0: 0, y1: 1, ownerUid: null, coOwnerUids: [], ...over });
+
+  async function seedOwnership() {
+    await seedPulse("p1", "alice", {
+      alice: { email: "alice@example.com", role: "owner" },
+      eve: { email: "eve@example.com", role: "editor" },
+      vic: { email: "vic@example.com", role: "viewer" },
+    });
+    await seed(async (db) => {
+      await setDoc(doc(db, "pulses", "p1", "pulseMembers", "sam"), { uid: "sam", email: "sam@example.com", role: "taskLead", joinedAt: Date.now(), caps: scopedCaps });
+      const e = (id: string, over: Record<string, unknown>) => setDoc(doc(db, "pulses", "p1", "epics", id), epic(over));
+      const f = (id: string, over: Record<string, unknown>) => setDoc(doc(db, "pulses", "p1", "features", id), task(over));
+      await e("e_mine", { ownerUid: "sam" });
+      await e("e_co", { coOwnerUids: ["sam"] });
+      await e("e_other", { ownerUid: "zed" });
+      await e("e_vic", { ownerUid: "vic", coOwnerUids: ["vic"] });
+      await f("t_lead", { leadUid: "sam", epicId: "e_other" });
+      await f("t_co", { coOwnerUids: ["sam"] });
+      await f("t_inEpic", { leadUid: "zed", epicId: "e_mine" });
+      await f("t_inCo", { epicId: "e_co" });
+      await f("t_out", { leadUid: "zed", epicId: "e_other" });
+      await f("t_vic", { leadUid: "vic", coOwnerUids: ["vic"], epicId: "e_vic" });
+    });
+  }
+  const sam = () => dbAs("sam", "sam@example.com");
+  const F = (db: Firestore, id: string) => doc(db, "pulses", "p1", "features", id);
+  const E = (db: Firestore, id: string) => doc(db, "pulses", "p1", "epics", id);
+
+  it("updates a task they co-own, or one inside an epic they own or co-own", async () => {
+    await seedOwnership();
+    await assertSucceeds(updateDoc(F(sam(), "t_co"), { title: "x" }));
+    await assertSucceeds(updateDoc(F(sam(), "t_inEpic"), { title: "x" }));
+    await assertSucceeds(updateDoc(F(sam(), "t_inCo"), { title: "x" }));
+    await assertSucceeds(updateDoc(F(sam(), "t_lead"), { title: "x" }));
+  });
+
+  it("does not reach a task outside their tasks and epics", async () => {
+    await seedOwnership();
+    await assertFails(updateDoc(F(sam(), "t_out"), { title: "x" }));
+  });
+
+  it("OW2: a viewer named lead, co-owner and epic owner still cannot edit", async () => {
+    await seedOwnership();
+    const vic = dbAs("vic", "vic@example.com");
+    await assertFails(updateDoc(F(vic, "t_vic"), { title: "x" }));
+    await assertFails(updateDoc(E(vic, "e_vic"), { name: "x" }));
+    await assertFails(setDoc(F(vic, "t_new"), task({ epicId: "e_vic" })));
+  });
+
+  it("a forged coOwnerUids cannot widen reach (checked against the current doc)", async () => {
+    await seedOwnership();
+    await assertFails(updateDoc(F(sam(), "t_out"), { coOwnerUids: ["sam"] }));
+  });
+
+  it("OW5: task-scoped only → cannot change who leads or co-owns the task", async () => {
+    await seedOwnership();
+    await assertFails(updateDoc(F(sam(), "t_co"), { coOwners: ["r9"] }));
+    await assertFails(updateDoc(F(sam(), "t_co"), { lead: "r9" }));
+    await assertFails(updateDoc(F(sam(), "t_lead"), { leadUid: "zed" }));
+  });
+
+  it("OW5: epic-scoped → may set a task's lead and co-owners", async () => {
+    await seedOwnership();
+    await assertSucceeds(updateDoc(F(sam(), "t_inEpic"), { lead: "r9", coOwners: ["r8"] }));
+  });
+
+  it("OW4: creates and deletes tasks only inside an epic they own or co-own", async () => {
+    await seedOwnership();
+    await assertSucceeds(setDoc(F(sam(), "t_new1"), task({ epicId: "e_mine" })));
+    await assertSucceeds(setDoc(F(sam(), "t_new2"), task({ epicId: "e_co" })));
+    await assertFails(setDoc(F(sam(), "t_new3"), task({ epicId: "e_other" })));
+    await assertFails(setDoc(F(sam(), "t_new4"), task()));
+    await assertSucceeds(deleteDoc(F(sam(), "t_inEpic")));
+    await assertFails(deleteDoc(F(sam(), "t_lead"))); // task-scoped only: no delete
+    await assertFails(deleteDoc(F(sam(), "t_out")));
+  });
+
+  it("OW6: must stay in scope after the move", async () => {
+    await seedOwnership();
+    await assertFails(updateDoc(F(sam(), "t_inEpic"), { epicId: "e_other" }));
+    await assertSucceeds(updateDoc(F(sam(), "t_inCo"), { epicId: "e_mine" }));
+    // Still their lead after the move, so it stays in reach.
+    await assertSucceeds(updateDoc(F(sam(), "t_lead"), { epicId: "e_mine" }));
+  });
+
+  it("updates an epic they own or co-own, but not who owns it; no create/delete (OW7)", async () => {
+    await seedOwnership();
+    await assertSucceeds(updateDoc(E(sam(), "e_mine"), { name: "renamed", color: "#111" }));
+    await assertSucceeds(updateDoc(E(sam(), "e_co"), { name: "renamed" }));
+    await assertFails(updateDoc(E(sam(), "e_other"), { name: "x" }));
+    await assertFails(updateDoc(E(sam(), "e_mine"), { coOwners: ["r9"] }));
+    await assertFails(updateDoc(E(sam(), "e_co"), { owner: "r9" }));
+    await assertFails(updateDoc(E(sam(), "e_co"), { coOwnerUids: ["sam", "pal"] }));
+    await assertFails(setDoc(E(sam(), "e_new"), epic({ ownerUid: "sam" })));
+    await assertFails(deleteDoc(E(sam(), "e_mine")));
+  });
+
+  it("logs costs on tasks in reach only", async () => {
+    await seedOwnership();
+    const cost = (featureId: string) => ({ typeId: "ai", featureId, quantities: { tokens: 1 }, basis: "amount", amountMicros: 1, currency: "USD", attrs: { brand: "x", model: "y", resourceId: null }, createdBy: "sam", createdAt: Date.now(), scopeUids: [] });
+    await assertSucceeds(setDoc(doc(sam(), "pulses", "p1", "costs", "c1"), cost("t_inEpic")));
+    await assertSucceeds(setDoc(doc(sam(), "pulses", "p1", "costs", "c2"), cost("t_co")));
+    await assertFails(setDoc(doc(sam(), "pulses", "p1", "costs", "c3"), cost("t_out")));
+  });
+
+  it("archive freezes the Scoped Editor's reach too", async () => {
+    await seedOwnership();
+    await seed(async (db) => { await updateDoc(doc(db, "pulses", "p1"), { archivedAt: Date.now(), archivedBy: "alice" }); });
+    await assertFails(updateDoc(F(sam(), "t_inEpic"), { title: "x" }));
+    await assertFails(updateDoc(E(sam(), "e_mine"), { name: "x" }));
+  });
+
+  it("allow side: editors still set ownership; the owner still deletes everything (cascade)", async () => {
+    await seedOwnership();
+    const eve = dbAs("eve", "eve@example.com");
+    await assertSucceeds(updateDoc(E(eve, "e_other"), { owner: "r1", coOwners: ["r2"] }));
+    await assertSucceeds(updateDoc(F(eve, "t_out"), { lead: "r1", coOwners: ["r2"] }));
+    const alice = dbAs("alice", "alice@example.com");
+    await assertSucceeds(deleteDoc(F(alice, "t_inEpic")));
+    await assertSucceeds(deleteDoc(E(alice, "e_mine")));
+  });
+});

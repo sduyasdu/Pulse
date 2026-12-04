@@ -24,7 +24,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Aufgabe verschieben", text: "In der Mitte ziehen. Auf das Band eines anderen Epics ziehen, um sie dorthin zu verschieben." },
         { term: "Daten ändern", text: "Den linken oder rechten Rand ziehen." },
-        { term: "Aufgabe öffnen", text: "Anklicken und rechts den Reiter Details verwenden." },
+        { term: "Aufgabe öffnen", text: "Anklicken oder rechts im Reiter Aufgaben danach suchen." },
         { term: "Aufgabe hinzufügen", text: "Doppelklick auf die leere Fläche, oder + Aufgabe in der Werkzeugleiste." },
       ],
     },
@@ -54,7 +54,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Verschieben", text: "Zieh die leere Fläche, um durch die Zeit zu fahren oder nach oben und unten zu gehen." },
         { term: "Ansichts-Zoom", text: "⌘/Strg + Scrollen, oder die +/−-Schaltflächen. Skaliert alles." },
-        { term: "Tagesbreite", text: "Dehnt oder staucht die Zeitachse, ohne die Blöcke zu verändern." },
+        { term: "Tagesbreite", text: "Dehnt oder staucht die Zeitachse, ohne die Blöcke zu verändern. Die Schaltfläche für die Zeitleistenbreite in der Leiste macht dasselbe, und auch Pinch über dem Datumslineal dehnt die Zeit." },
         { term: "Tag / Woche / Monat", text: "Ändert, wie dicht die Zeit gezeichnet wird und was das Lineal zeigt." },
         { term: "einpassen", text: "Zoomt heraus, bis die ganze Roadmap auf den Bildschirm passt." },
         { term: "kompaktieren", text: "Packt Epics neu, sodass zeitlich überschneidungsfreie Aufgaben eine Zeile teilen." },
@@ -69,10 +69,11 @@ export const help: HelpDoc = {
       keywords: ["zuweisen", "ressource", "team", "wer", "zuteilung", "auslastung", "uberlastung", "beschaftigt"],
       bullets: [
         { term: "Zuweisen", text: "Zieh einen Chip aus dem Team auf eine Aufgabe — standardmäßig sind das 100 % ihrer Zeit." },
-        { term: "% Zuteilung", text: "Pro Person und Aufgabe, im Reiter Details. 50 % heißt ein halber Arbeitstag." },
+        { term: "% Zuteilung", text: "Pro Person und Aufgabe, im Reiter Aufgaben. 50 % heißt ein halber Arbeitstag." },
         { term: "Kapazität", text: "Die Auslastungsgrenze einer Person, im Reiter Kapazität. Darüber wird es rot." },
         { term: "Zuweisungs-Panel", text: "Das untere Panel: eine Zeile pro Person, zeitlich zur Arbeitsfläche ausgerichtet." },
-        { term: "★ Leitung", text: "Markiert, wer eine Aufgabe leitet. Eine Aufgabenleitung darf die von ihr geleiteten Aufgaben bearbeiten." },
+        { term: "★ Leitung", text: "Markiert, wer eine Aufgabe leitet. Ein Scoped Editor darf die von ihm geleiteten Aufgaben bearbeiten." },
+        { term: "Mitverantwortliche", text: "Personen, die sich eine Aufgabe oder ein Epic teilen. Ein Epic hat zusätzlich einen Verantwortlichen. Ein Scoped Editor darf bearbeiten, was er mitverantwortet — bei einem Epic jede Aufgabe darin. Die Nennung allein gibt nichts, was die Rolle nicht gibt." },
       ],
     },
     {
@@ -100,7 +101,7 @@ export const help: HelpDoc = {
         "KI-Ausgaben werden pro Aufgabe erfasst; Personalkosten ergeben sich aus Zuweisungen und Stundensätzen.",
       keywords: ["geld", "budget", "preis", "gehalt", "lohn", "satz", "stundensatz", "tokens", "ki", "ausgaben", "stunden", "usd", "dollar"],
       bullets: [
-        { term: "KI-Kosten", text: "An der Aufgabe im Reiter Details eintragen: Tokens und was ausgegeben wurde." },
+        { term: "KI-Kosten", text: "An der Aufgabe im Reiter Aufgaben eintragen: Tokens und was ausgegeben wurde." },
         { term: "Stückkosten", text: "Errechnet aus dem, was du eingetragen hast, nicht aus einer Preisliste — also dein echter Satz." },
         { term: "Personalkosten", text: "Stunden × Stundenkosten, wobei die Stunden aus Zuweisung und Aufgabendauer kommen." },
         { term: "Stundensätze", text: "Im Reiter Kapazität. Nur für Beat-Administratoren sichtbar, ebenso die daraus abgeleiteten Kosten." },
@@ -133,7 +134,7 @@ export const help: HelpDoc = {
         { term: "Eigentümer / Editor", text: "Der Eigentümer verwaltet Personen und Einstellungen; der Editor ändert alles andere." },
         { term: "Voller Leser", text: "Liest den ganzen Beat und darf kommentieren, aber nichts ändern." },
         { term: "Leser des eigenen Bereichs", text: "Sieht nur die Aufgaben, denen die eigene Ressource zugewiesen ist." },
-        { term: "Aufgabenleitung", text: "Bearbeitet nur die selbst geleiteten Aufgaben und liest den Rest." },
+        { term: "Scoped Editor", text: "Bearbeitet die Aufgaben, die er leitet oder mitverantwortet, und alles in den Epics, für die er (mit)verantwortlich ist. Liest den Rest." },
         { term: "Kommentare", text: "An jeder Aufgabe, mit @ für die Erwähnung einer Person oder die Verknüpfung einer Aufgabe." },
         { term: "Aktivität", text: "Ein dauerhaftes Protokoll, wer was wann geändert hat." },
         { term: "Ausblenden", text: "Nimmt einen Beat von deinem eigenen Dashboard. Niemand sonst merkt es, sonst ändert sich nichts." },

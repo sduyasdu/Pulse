@@ -22,7 +22,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Mover uma tarefa", text: "Arraste pelo meio. Solte na faixa de outro epic para movê-la para lá." },
         { term: "Mudar datas", text: "Arraste a borda esquerda ou direita." },
-        { term: "Abrir uma tarefa", text: "Clique nela e use a aba Detalhes à direita." },
+        { term: "Abrir uma tarefa", text: "Clique nela ou procure-a na aba Tarefas, à direita." },
         { term: "Adicionar uma tarefa", text: "Duplo clique no canvas vazio, ou + Tarefa na barra de ferramentas." },
       ],
     },
@@ -52,7 +52,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Arrastar a tela", text: "Arraste o canvas vazio para percorrer o tempo ou subir e descer." },
         { term: "Zoom de visualização", text: "⌘/Ctrl + rolagem, ou os botões +/−. Escala tudo." },
-        { term: "Largura do dia", text: "Estica ou comprime o eixo do tempo sem redimensionar as caixas." },
+        { term: "Largura do dia", text: "Estica ou comprime o eixo do tempo sem redimensionar as caixas. O botão de largura da linha do tempo na barra faz o mesmo, e pinçar sobre a régua de datas também estica o tempo." },
         { term: "Dia / semana / mês", text: "Muda a densidade com que o tempo é desenhado e o que a régua mostra." },
         { term: "ajustar", text: "Afasta até o roadmap inteiro caber na tela." },
         { term: "compactar", text: "Reorganiza os epics para que tarefas que não se sobrepõem dividam a mesma linha." },
@@ -67,10 +67,11 @@ export const help: HelpDoc = {
       keywords: ["atribuir", "recurso", "equipe", "quem", "alocacao", "utilizacao", "sobrecarga", "ocupado"],
       bullets: [
         { term: "Atribuir", text: "Arraste um chip da aba Equipe até a tarefa — por padrão são 100% do tempo da pessoa." },
-        { term: "% de alocação", text: "Por pessoa e por tarefa, na aba Detalhes. 50% é meio expediente." },
+        { term: "% de alocação", text: "Por pessoa e por tarefa, na aba Tarefas. 50% é meio expediente." },
         { term: "Capacidade", text: "O limite de ocupação da pessoa, definido na aba Capacidade. Acima disso aparece em vermelho." },
         { term: "Painel de atribuição", text: "O painel inferior: uma linha por pessoa, alinhada no tempo com o canvas." },
-        { term: "★ líder", text: "Marca quem lidera a tarefa. Um Líder de Tarefa pode editar as tarefas que lidera." },
+        { term: "★ líder", text: "Marca quem lidera a tarefa. Um Scoped Editor pode editar as tarefas que lidera." },
+        { term: "Corresponsáveis", text: "Pessoas que compartilham uma tarefa ou um epic. Um epic tem também um Responsável. Um Scoped Editor pode editar o que corresponde a ele; num epic, todas as suas tarefas. Nomear alguém não dá nada que o papel dele não dê." },
       ],
     },
     {
@@ -98,7 +99,7 @@ export const help: HelpDoc = {
         "IA é registrado por tarefa; o custo de pessoas vem das atribuições e das taxas por hora.",
       keywords: ["dinheiro", "orcamento", "preco", "salario", "folha de pagamento", "taxa", "por hora", "tokens", "ia", "gasto", "horas", "usd", "dolares"],
       bullets: [
-        { term: "Custos de IA", text: "Adicione na tarefa, na aba Detalhes: tokens e o que foi gasto." },
+        { term: "Custos de IA", text: "Adicione na tarefa, na aba Tarefas: tokens e o que foi gasto." },
         { term: "Custo unitário", text: "Calculado a partir do que você lançou, não de uma tabela de preços — é a sua taxa real." },
         { term: "Custos de pessoas", text: "Horas × custo por hora, com as horas vindo da atribuição e da duração da tarefa." },
         { term: "Taxas por hora", text: "Definidas na aba Capacidade. Visíveis apenas para administradores do Beat, como os custos derivados delas." },
@@ -131,7 +132,7 @@ export const help: HelpDoc = {
         { term: "Proprietário / Editor", text: "O proprietário gerencia pessoas e configurações; o editor muda todo o resto." },
         { term: "Leitor completo", text: "Lê o Beat inteiro e pode comentar, mas não pode mudar nada." },
         { term: "Leitor do próprio beat", text: "Vê apenas as tarefas às quais o próprio recurso está atribuído." },
-        { term: "Líder de Tarefa", text: "Edita só as tarefas que lidera e lê o restante." },
+        { term: "Scoped Editor", text: "Edita as tarefas que lidera ou das quais é corresponsável, e tudo dentro dos epics dos quais é responsável ou corresponsável. Lê o restante." },
         { term: "Comentários", text: "Em qualquer tarefa, com @ para mencionar uma pessoa ou vincular uma tarefa." },
         { term: "Atividade", text: "Um registro durável de quem mudou o quê, e quando." },
         { term: "Ocultar", text: "Tira um Beat do seu próprio painel. Ninguém mais percebe e nada mais muda." },

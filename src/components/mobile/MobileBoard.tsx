@@ -18,11 +18,13 @@ interface MobileBoardProps {
   canEdit: boolean;
   onSelect: (id: string) => void;
   myResourceIds?: string[] | null;
+  /** Epic filter from the Epics tab; null/empty = all epics. */
+  epicIds?: Set<string> | null;
 }
 
 const fmt = (day: number) => dateForDay(day).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-export function MobileBoard({ features, epics, resources, canEdit, onSelect, myResourceIds }: MobileBoardProps) {
+export function MobileBoard({ features, epics, resources, canEdit, onSelect, myResourceIds, epicIds }: MobileBoardProps) {
   const t = useT();
   const pulse = usePulseStore((s) => s.pulse);
   const setFeatureStatus = usePulseStore((s) => s.setFeatureStatus);
@@ -44,6 +46,7 @@ export function MobileBoard({ features, epics, resources, canEdit, onSelect, myR
     () =>
       features.filter((f) => {
         if (!taskActiveInPeriod(f, datePeriod)) return false;
+        if (epicIds && !(f.epicId && epicIds.has(f.epicId))) return false;
         if (myResourceIds && !((f.resources || []).some((r) => myResourceIds.includes(r)) || (f.children || []).some((c) => (c.resources || []).some((r) => myResourceIds.includes(r))))) return false;
         if (!q) return true;
         if ((f.title || "").toLowerCase().includes(q)) return true;
@@ -54,10 +57,10 @@ export function MobileBoard({ features, epics, resources, canEdit, onSelect, myR
           return r && (r.name.toLowerCase().includes(q) || r.initials.toLowerCase().includes(q));
         });
       }),
-    [features, epics, byId, q, datePeriod, myResourceIds],
+    [features, epics, byId, q, datePeriod, myResourceIds, epicIds],
   );
 
-  const narrowed = !!q || datePeriod !== "all" || !!myResourceIds;
+  const narrowed = !!q || datePeriod !== "all" || !!myResourceIds || !!epicIds;
   const columns = useMemo(() => buildBoard(filtered, epics, statuses, !narrowed), [filtered, epics, statuses, narrowed]);
   const [active, setActive] = useState<string | null>(null);
   const col = columns.find((c) => c.status === active) ?? columns[0];

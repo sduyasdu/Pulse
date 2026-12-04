@@ -185,6 +185,11 @@ export const useUndoStore = create<UndoState>((set, get) => ({
   reset: (pulseId) => set({ pulseId, past: [], future: [], toast: null, busy: false }),
 }));
 
+/** Show a one-line confirmation in the same toast undo/redo use. */
+export function showToast(text: string): void {
+  useUndoStore.setState({ toast: { text, ts: Date.now() } });
+}
+
 // ---- convenience recorders called by pulseStore mutations ----------------
 
 export function recordSingle(label: string, pulseId: string, op: DocOp | null): void {

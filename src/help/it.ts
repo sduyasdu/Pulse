@@ -22,7 +22,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Spostare un'attività", text: "Trascinala dal centro. Rilasciala sulla fascia di un altro epic per spostarla lì." },
         { term: "Cambiare le date", text: "Trascina il bordo sinistro o destro." },
-        { term: "Aprire un'attività", text: "Cliccala e usa la scheda Dettagli sulla destra." },
+        { term: "Aprire un'attività", text: "Cliccala o cercala nella scheda Task sulla destra." },
         { term: "Aggiungere un'attività", text: "Doppio clic sulla tela vuota, oppure + Attività nella barra degli strumenti." },
       ],
     },
@@ -52,7 +52,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Spostamento", text: "Trascina la tela vuota per scorrere il tempo o muoverti su e giù." },
         { term: "Zoom della vista", text: "⌘/Ctrl + rotella, oppure i pulsanti +/−. Scala tutto." },
-        { term: "Larghezza del giorno", text: "Allunga o comprime l'asse del tempo senza ridimensionare i riquadri." },
+        { term: "Larghezza del giorno", text: "Allunga o comprime l'asse del tempo senza ridimensionare i riquadri. Il pulsante di larghezza della timeline nella barra fa lo stesso, e anche il pizzico sul righello delle date allunga il tempo." },
         { term: "Giorno / settimana / mese", text: "Cambia la densità con cui è disegnato il tempo e cosa mostra il righello." },
         { term: "adatta", text: "Riduce lo zoom finché tutta la roadmap non entra nello schermo." },
         { term: "compatta", text: "Riorganizza gli epic perché attività che non si sovrappongono condividano la stessa riga." },
@@ -67,10 +67,11 @@ export const help: HelpDoc = {
       keywords: ["assegnare", "risorsa", "team", "chi", "allocazione", "utilizzo", "sovraccarico", "occupato"],
       bullets: [
         { term: "Assegnare", text: "Trascina un chip da Team su un'attività: per impostazione predefinita è il 100% del suo tempo." },
-        { term: "% di allocazione", text: "Per persona e per attività, nella scheda Dettagli. 50% significa mezza giornata." },
+        { term: "% di allocazione", text: "Per persona e per attività, nella scheda Task. 50% significa mezza giornata." },
         { term: "Capacità", text: "Il limite di occupazione di una persona, impostato nella scheda Capacità. Oltre quello si vede in rosso." },
         { term: "Pannello di assegnazione", text: "Il pannello in basso: una riga per persona, allineata nel tempo con la tela." },
-        { term: "★ responsabile", text: "Indica chi guida un'attività. Un Responsabile di attività può modificare le attività che guida." },
+        { term: "★ responsabile", text: "Indica chi guida un'attività. Uno Scoped Editor può modificare le attività che guida." },
+        { term: "Corresponsabili", text: "Le persone che condividono un'attività o un epic. Un epic ha anche un Responsabile. Uno Scoped Editor può modificare ciò di cui è corresponsabile — per un epic, tutte le sue attività. Essere nominati non dà nulla che il ruolo non dia." },
       ],
     },
     {
@@ -98,7 +99,7 @@ export const help: HelpDoc = {
         "è registrata per attività; il costo delle persone si ricava da assegnazioni e tariffe orarie.",
       keywords: ["denaro", "budget", "prezzo", "stipendio", "paga", "tariffa", "oraria", "token", "ia", "spesa", "ore", "usd", "dollari"],
       bullets: [
-        { term: "Costi di IA", text: "Si aggiungono sull'attività, nella scheda Dettagli: token e quanto è stato speso." },
+        { term: "Costi di IA", text: "Si aggiungono sull'attività, nella scheda Task: token e quanto è stato speso." },
         { term: "Costo unitario", text: "Ricavato da ciò che hai inserito, non da un listino: è quindi la tua tariffa reale." },
         { term: "Costi delle persone", text: "Ore × costo orario, dove le ore vengono dall'assegnazione e dalla durata dell'attività." },
         { term: "Tariffe orarie", text: "Si impostano nella scheda Capacità. Visibili solo agli amministratori del Beat, come i costi che ne derivano." },
@@ -131,7 +132,7 @@ export const help: HelpDoc = {
         { term: "Proprietario / Editor", text: "Il proprietario gestisce persone e impostazioni; l'editor cambia tutto il resto." },
         { term: "Lettore completo", text: "Legge tutto il Beat e può commentare, ma non può modificare nulla." },
         { term: "Lettore del proprio ambito", text: "Vede solo le attività a cui è assegnata la sua risorsa." },
-        { term: "Responsabile di attività", text: "Modifica solo le attività che guida e legge il resto." },
+        { term: "Scoped Editor", text: "Modifica le attività che guida o di cui è corresponsabile, e tutto ciò che sta negli epic di cui è responsabile o corresponsabile. Legge il resto." },
         { term: "Commenti", text: "Su qualunque attività, con @ per menzionare una persona o collegare un'attività." },
         { term: "Attività (log)", text: "Un registro duraturo di chi ha cambiato cosa, e quando." },
         { term: "Nascondi", text: "Toglie un Beat dalla tua bacheca. Nessun altro se ne accorge e non cambia nient'altro." },

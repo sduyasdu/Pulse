@@ -1,12 +1,19 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { pinchDistance, pinchRatio } from "../../domain/pinchScale";
+import { resolveDropEpic } from "../../domain/dropEpic";
 import { Icon } from "@/components/shared/Icon";
 import type { Epic, Feature, GraphConfig } from "@/types";
 import { usePulseStore, DEFAULT_EPIC_NAME } from "@/stores/pulseStore";
+import { useSubtaskDragStore } from "@/stores/subtaskDragStore";
+import { showToast } from "@/stores/undoStore";
+import { beginSubtaskDrag } from "@/components/shared/subtaskDrag";
+import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/subtaskDrop";
+import { useFullTextTip } from "@/components/shared/useFullTextTip";
 import { useTaskCascade } from "@/hooks/useTaskCascade";
 import { useT } from "@/i18n";
 import { orderForPainting } from "@/domain/taskCascade";
 import { boxHeight, staffingColor, workOf, estimateEffort, assignedEffort, allocOf, clamp as clampEffort } from "@/domain/graphEffort";
-import { epicAtBox, epicBandsFor, compactLayout, newEpicSpan, isNewEpic, revealScrollDelta } from "@/domain/layout";
+import { epicAtBox, epicBandsFor, epicBandRect, MIN_TASK_PX, compactLayout, newEpicSpan, isNewEpic, revealScrollDelta } from "@/domain/layout";
 import { resizeHandleSizes } from "@/domain/resizeHandles";
 import { resolveOverlaps } from "@/domain/overlap";
 import { FILTER_LEFT_MARGIN_PX, alignForCompaction, focusForSpan, spanOfFilter } from "@/domain/filterFocus";
@@ -15,7 +22,8 @@ import { buildTimeline } from "@/domain/timeline";
 import { matchesCycleFilter } from "@/domain/cycleBoard";
 import { stickyLabelShift, stickyLabelWidth } from "@/domain/stickyLabel";
 import { labelOf } from "@/domain/seedLabels";
-import { statusesForTask } from "@/domain/constants";
+import { DONE_STATUS_ID, statusesForTask } from "@/domain/constants";
+import { anchoredOffsetX, clampTimeScale, stepTimeScale } from "@/domain/timeScale";
 import { BASE_DAY_WIDTH, CONTENT_MIN_HEIGHT, DENSITY_DAY_PX, colorForName, hexA, statusMetaInCycle, type Density } from "@/domain/constants";
 import { useDebouncedText } from "@/hooks/useDebouncedText";
 import { ResourceBadge } from "@/components/shared/ResourceBadge";
@@ -65,6 +73,9 @@ const SETTLE_EPSILON_PX = 0.5;
 function prefersReducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+
+/** How long the box flashes after `centerOnFeature`. */
+const FLASH_MS = 1200;
 
 /** How long the filter-driven view jump waits before moving. Long enough that
  * typing a search term doesn't yank the view on every keystroke, and that
@@ -116,13 +127,54 @@ export function todayMarginFor(containerWidth: number): number {
   return containerWidth > 0 ? Math.round(containerWidth * TODAY_LEFT_FRACTION) : TODAY_LEFT_MARGIN_PX;
 }
 
+export interface ViewRect { left: number; top: number; width: number; height: number }
+
+/** Pixels of slack so a box clipped by rounding noise still counts as inside. */
+export const IN_VIEW_TOLERANCE_PX = 2;
+/** A box larger than the view can never be fully inside; it counts as visible
+ *  when it overlaps at least this many px, or half the view, whichever is smaller. */
+export const IN_VIEW_MIN_OVERLAP_PX = 100;
+
+function axisInView(boxStart: number, boxSize: number, viewStart: number, viewSize: number, tol: number): boolean {
+  const boxEnd = boxStart + boxSize;
+  const viewEnd = viewStart + viewSize;
+  if (boxStart >= viewStart - tol && boxEnd <= viewEnd + tol) return true; // fully inside
+  if (boxSize <= viewSize) return false; // fits but is clipped: move it
+  const overlap = Math.min(boxEnd, viewEnd) - Math.max(boxStart, viewStart);
+  return overlap >= Math.min(IN_VIEW_MIN_OVERLAP_PX, viewSize / 2);
+}
+
+/** Is a box (screen rect, same space as `view`) visible enough to leave the
+ *  canvas where it is? Fully inside on both axes, within `tolerance`; an axis
+ *  where the box is bigger than the view passes on a meaningful overlap. */
+export function isBoxInView(box: ViewRect, view: ViewRect, tolerance: number = IN_VIEW_TOLERANCE_PX): boolean {
+  return (
+    axisInView(box.left, box.width, view.left, view.width, tolerance) &&
+    axisInView(box.top, box.height, view.top, view.height, tolerance)
+  );
+}
+
 export interface CanvasViewHandle {
   fitRoadmap: () => void;
   zoomStep: (delta: number) => void;
+  /** Step the horizontal time scale ×/÷ TIME_SCALE_STEP, anchored at `anchorClientX` (default: container centre). */
+  timeScaleStep: (dir: 1 | -1, anchorClientX?: number) => void;
+  /** Set an absolute time scale (clamped), anchored at `anchorClientX` (default: container centre). */
+  setTimeScaleAnchored: (next: number, anchorClientX?: number) => void;
+  /** Back to 100%, centred. */
+  resetTimeScale: () => void;
   resetView: () => void;
   centerOnToday: () => void;
   centerOnDay: (day: number) => void;
-  addTaskAtCenter: () => Promise<string>;
+  /** Scroll so the task's box is centred in the viewport and flash it for
+   * `FLASH_MS`. A task that is not drawn (unknown id, hidden by the resource
+   * filter) is ignored. Safe to call right after mount: if the layout is not
+   * ready yet the request is held and resolved on the render that readies it. */
+  centerOnFeature: (id: string) => void;
+  /** With `epicId`, the task is created inside that epic, placed at `baseY`
+   * (its band) instead of the viewport centre — how a Scoped Editor adds work
+   * to an epic they own (Ownership-Spec §5). */
+  addTaskAtCenter: (opts?: { epicId?: string; baseY?: number }) => Promise<string>;
   addEpicAtCenter: () => Promise<string>;
   /** Vertical scroll, for remembering where the reader was. Horizontal position
    * is `offsetX`, which the page already owns. */
@@ -138,9 +190,12 @@ function matchesResourceFilter(box: { resources?: string[]; children?: { resourc
 }
 
 interface CanvasViewProps {
+  /** May this task be re-homed into that epic (Ownership-Spec OW6)? Absent = always. */
+  canMoveToEpic?: (f: Feature, epicId: string | null) => boolean;
   graph: GraphConfig;
   density: Density;
   scale: number;
+  setScale: React.Dispatch<React.SetStateAction<number>>;
   viewZoom: number;
   setViewZoom: React.Dispatch<React.SetStateAction<number>>;
   offsetX: number;
@@ -178,20 +233,31 @@ interface CanvasViewProps {
   /** Day-index the vertical marker line sits on (a selectable reference date;
    * defaults to today). */
   referenceDay: number;
+  /** The current day-index, for the "today" label. Optional: absent = read the
+   * clock at render, which is the old behaviour. */
+  today?: number;
   canEdit: boolean;
-  /** Per-feature edit gate (Task Lead can edit only tasks they lead); `canEdit`
-   * stays the Pulse-wide gate for adding/epics. */
+  /** Per-feature edit gate (a Scoped Editor edits what they lead, own or co-own
+   * — Ownership-Spec §3); `canEdit` stays the Pulse-wide gate for adding/epics. */
   canEditFeature: (f: Feature) => boolean;
+  /** Per-epic edit gate (Ownership-Spec §3): rename and resize a band. Absent =
+   * `canEdit` for every epic. Deleting an epic stays `canEdit` (OW7). */
+  canEditEpic?: (epicId: string) => boolean;
   onTimelineBoundsChange?: (bounds: { startDay: number; endDay: number; dayWidth: number }) => void;
 }
 
 type DragKind = "move" | "resize-left" | "resize-right" | "resize-effort";
 
 export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function CanvasView(
-  { graph, density, scale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, canEdit, canEditFeature, onTimelineBoundsChange },
+  { graph, density, scale, setScale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, today, canEdit, canEditFeature, canEditEpic, canMoveToEpic, onTimelineBoundsChange },
   ref,
 ) {
   const coarse = useCoarsePointer();
+  // Live subtask drag (Subtask-Move-Spec §4): which row is lifted, and where it
+  // would land. Read here, not owned here — the drag may have started in the
+  // Details panel.
+  const subtaskDrag = useSubtaskDragStore((s) => s.drag);
+  const subtaskTarget = useSubtaskDragStore((s) => (s.drag ? s.target : null));
   const epics = usePulseStore((s) => s.epics);
   const t = useT();
   const features = usePulseStore((s) => s.features);
@@ -237,6 +303,10 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   }, []);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusRef = useRef<string | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashSeqRef = useRef(0);
+  const [flash, setFlash] = useState<{ id: string; seq: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState(1000);
   // Non-null while a two-finger pinch (Safari gesture) is in progress; also
   // makes single-finger drag/pan bail so the pinch isn't misread as a drag.
@@ -463,8 +533,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
    * drag is in flight. Not `latestViewRef`, which is assigned above where
    * `compactFilterActive` is defined and cannot carry it.
    */
+  const epicEditable = (id: string) => (canEditEpic ? canEditEpic(id) : canEdit);
   const dragCtxRef = useRef({ compactFilterActive, canEdit, graph });
   dragCtxRef.current = { compactFilterActive, canEdit, graph };
+  const canMoveToEpicRef = useRef(canMoveToEpic);
+  canMoveToEpicRef.current = canMoveToEpic;
 
   const displayFeatures = useMemo(
     () => {
@@ -584,6 +657,37 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     [setViewZoom, setOffsetX],
   );
 
+  // Time-scale zoom, anchored. Reads everything through refs so it is safe to
+  // call from gesture callbacks that close over stale render state.
+  // anchorClientX is a viewport x; omitted = the container's horizontal centre.
+  // Same mouseX math as handleWheel: canvas-x = (clientX - left + scrollLeft) / viewZoom.
+  const timeScaleRef = useRef(scale);
+  timeScaleRef.current = scale;
+  const densityRef = useRef(density);
+  densityRef.current = density;
+  const applyTimeScale = useCallback(
+    (nextRaw: number, anchorClientX?: number) => {
+      const cont = containerRef.current;
+      const next = clampTimeScale(nextRaw);
+      const prev = timeScaleRef.current;
+      if (next === prev) return;
+      const rect = cont?.getBoundingClientRect();
+      const left = rect?.left ?? 0;
+      const clientX = anchorClientX ?? left + (cont?.clientWidth ?? 0) / 2;
+      const vz = latestViewRef.current.viewZoom || 1;
+      const anchorCanvasX = (clientX - left + (cont?.scrollLeft ?? 0)) / vz;
+      const unit = BASE_DAY_WIDTH * DENSITY_DAY_PX[densityRef.current];
+      const nextOffsetX = anchoredOffsetX({ offsetX: offsetXRef.current, oldDayWidth: unit * prev, newDayWidth: unit * next, anchorCanvasX });
+      // Keep the refs current so a second call in the same tick (pinch frames)
+      // composes instead of reading the previous render's values.
+      timeScaleRef.current = next;
+      offsetXRef.current = nextOffsetX;
+      setOffsetX(nextOffsetX);
+      setScale(next);
+    },
+    [setOffsetX, setScale],
+  );
+
   // Safari (iPad) pinch-zoom: gesturechange carries a cumulative `scale`
   // relative to gesturestart. Zoom viewZoom around the pinch centre, matching
   // the wheel zoom's keep-the-point-under-the-cursor math.
@@ -629,6 +733,121 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
       cont.removeEventListener("gestureend", handleGestureEnd, wheelOpt);
     };
   }, [handleWheel, handleGestureStart, handleGestureChange, handleGestureEnd]);
+
+  // ---- Ruler: two-finger zoom changes the timeline WIDTH (timeScale), not viewZoom ----
+  // The ruler is a sibling above the canvas container, so the container's
+  // wheel/gesture listeners never see events here; there are no window-level
+  // wheel/gesture listeners either. Plain wheel over the ruler has no handler
+  // (unchanged). Three input paths, one rule against double-handling:
+  //  - wheel+ctrl/meta (desktop pinch, ctrl+wheel)
+  //  - Safari `gesture*` events (macOS/iOS). Where GestureEvent exists, the
+  //    pointer-pinch path below is DISABLED: iOS fires both, and gesture events
+  //    carry a ready-made cumulative scale, so they are the single source there.
+  //  - Pointer Events with 2 touches (Chrome/Android and other non-gesture browsers)
+  const rulerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = rulerRef.current;
+    if (!el) return;
+    const opt: AddEventListenerOptions = { passive: false };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      applyTimeScale(timeScaleRef.current * Math.exp(-e.deltaY * 0.01), e.clientX);
+    };
+
+    let gesture: { startScale: number; anchorX: number } | null = null;
+    const rulerCentreX = () => {
+      const r = el.getBoundingClientRect();
+      return r.left + r.width / 2;
+    };
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const cx = (e as unknown as { clientX?: number }).clientX;
+      gesture = { startScale: timeScaleRef.current, anchorX: typeof cx === "number" && Number.isFinite(cx) ? cx : rulerCentreX() };
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!gesture) return;
+      applyTimeScale(gesture.startScale * (e as unknown as { scale: number }).scale, gesture.anchorX);
+    };
+    const onGestureEnd = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      gesture = null;
+    };
+
+    const hasGestureEvents = typeof window !== "undefined" && "GestureEvent" in window;
+    const touches = new Map<number, { x: number; y: number }>();
+    let pinch: { startScale: number; startDist: number } | null = null;
+    let raf = 0;
+    let pending: { next: number; anchor: number } | null = null;
+    const flush = () => {
+      raf = 0;
+      if (!pending) return;
+      const { next, anchor } = pending;
+      pending = null;
+      applyTimeScale(next, anchor);
+    };
+    const endPinch = () => {
+      pinch = null;
+      pending = null;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    };
+    const twoPoints = () => {
+      const [a, b] = Array.from(touches.values());
+      return a && b ? [a, b] as const : null;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (hasGestureEvents || e.pointerType !== "touch") return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      if (touches.size === 2) {
+        const pts = twoPoints();
+        if (pts) pinch = { startScale: timeScaleRef.current, startDist: pinchDistance(pts[0], pts[1]) };
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!pinch || touches.size !== 2) return;
+      const pts = twoPoints();
+      if (!pts) return;
+      pending = {
+        next: pinch.startScale * pinchRatio(pinch.startDist, pinchDistance(pts[0], pts[1])),
+        anchor: (pts[0].x + pts[1].x) / 2,
+      };
+      if (!raf) raf = requestAnimationFrame(flush);
+    };
+    const onPointerEnd = (e: PointerEvent) => {
+      if (!touches.delete(e.pointerId)) return;
+      try { el.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      if (touches.size < 2) endPinch();
+    };
+
+    el.addEventListener("wheel", onWheel, opt);
+    el.addEventListener("gesturestart", onGestureStart, opt);
+    el.addEventListener("gesturechange", onGestureChange, opt);
+    el.addEventListener("gestureend", onGestureEnd, opt);
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointerup", onPointerEnd);
+    el.addEventListener("pointercancel", onPointerEnd);
+    return () => {
+      endPinch();
+      el.removeEventListener("wheel", onWheel, opt);
+      el.removeEventListener("gesturestart", onGestureStart, opt);
+      el.removeEventListener("gesturechange", onGestureChange, opt);
+      el.removeEventListener("gestureend", onGestureEnd, opt);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("pointermove", onPointerMove);
+      el.removeEventListener("pointerup", onPointerEnd);
+      el.removeEventListener("pointercancel", onPointerEnd);
+    };
+  }, [applyTimeScale]);
 
   // ---- box drag/resize ----
   const dragRef = useRef<{ kind: DragKind; id: string; startX: number; startY: number; orig: Feature; dayWidth: number; viewZoom: number; lastWrite: number; xOnly?: boolean } | null>(null);
@@ -680,10 +899,24 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
           // never test as being anywhere else.
           const { epics: latestEpics, features: latestFeatures, graph: latestGraph, epicsShrunk: latestShrunk } = latestViewRef.current;
           const bandsExcludingThis = epicBandsFor(latestEpics, latestFeatures.filter((f) => f.id !== d.id), latestGraph, { shrunk: latestShrunk });
-          const epicId = epicAtBox(bandsExcludingThis, nx + d.orig.duration / 2, ny + boxHeight(d.orig, latestGraph) / 2);
-          patch = { x: nx, y: ny, epicId };
-          const epName = epicId ? (bandsExcludingThis.find((ep) => ep.id === epicId)?.name ?? "") : "no epic";
-          setDimHint({ x: e.clientX, y: e.clientY, text: `${span} · → ${epName}` });
+          const hitEpicId = epicAtBox(bandsExcludingThis, nx + d.orig.duration / 2, ny + boxHeight(d.orig, latestGraph) / 2);
+          // A Scoped Editor may not drop a task somewhere that takes it out of
+          // their reach (OW6): keep the current epic, move x/y only.
+          const check = canMoveToEpicRef.current;
+          const { epicId, blocked } = resolveDropEpic(
+            d.orig.epicId,
+            hitEpicId,
+            !check || check(d.orig, hitEpicId),
+          );
+          if (blocked) {
+            patch = { x: nx, y: ny };
+            const curName = epicBandsRef.current.find((ep) => ep.id === d.orig.epicId)?.name ?? "";
+            setDimHint({ x: e.clientX, y: e.clientY, text: `${span} · ${curName} · can't move here` });
+          } else {
+            patch = { x: nx, y: ny, epicId };
+            const epName = epicId ? (bandsExcludingThis.find((ep) => ep.id === epicId)?.name ?? "") : "no epic";
+            setDimHint({ x: e.clientX, y: e.clientY, text: `${span} · → ${epName}` });
+          }
         } else {
           // Plain drag of a box that already has an epic: leave epicId
           // untouched and let that epic's band auto-fit-extend to keep
@@ -1011,7 +1244,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   const startEpicResize = (edge: string, band: { id: string; y0: number; y1: number; minX?: number; maxX?: number }, e: React.PointerEvent) => {
     // The compacted bands are view-only positions; resizing would persist the
     // wrong geometry, so it's disabled while compact-filtering.
-    if (!canEdit || compactFilterActive) return;
+    if (!epicEditable(band.id) || compactFilterActive) return;
     e.stopPropagation();
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -1023,6 +1256,63 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     window.addEventListener("pointerup", onEpicResizeUp);
   };
 
+
+  // ---- centre on a task + flash it (`centerOnFeature`) ----
+  // The request is parked in a ref and resolved by `tryFocusPending`, which runs
+  // both straight from the handle and after every render. A parent that calls
+  // this from its mount effect can beat the layout (tasks not loaded yet, the
+  // container not measured), and waiting for the next render beats guessing a
+  // timeout. It is dropped as soon as the layout is ready and the task is not
+  // drawn, so a stale request cannot fire later when the task reappears.
+  const tryFocusPending = () => {
+    const id = pendingFocusRef.current;
+    if (!id) return;
+    const cont = containerRef.current;
+    if (!cont || cont.clientWidth <= 0 || displayFeatures.length === 0) return; // not ready: keep it
+    pendingFocusRef.current = null;
+    const box = displayFeatures.find((f) => f.id === id);
+    if (!box) return;
+    if (!(alwaysShowIds?.has(id) || matchesResourceFilter(box, filterResource))) return; // not drawn
+    const widthPx = Math.max(box.duration * dayWidth, MIN_TASK_PX);
+    const heightPx = epicsShrunk ? 26 : boxHeight(box, graph);
+    // The content is scaled by viewZoom from its top-left, so a world coordinate
+    // lands on screen at viewZoom * (offsetX + world). Horizontal position is
+    // `offsetX` (the scroller is overflow-x hidden), vertical is real scrollTop.
+    // The ruler is a sibling above the scroller, so nothing overlays the
+    // scroller's own client area: the visible area is (0,0,clientW,clientH).
+    // Read offsetX from the ref (kept current by the wheel/pinch paths too).
+    const curOffsetX = offsetXRef.current;
+    const onScreen: ViewRect = {
+      left: viewZoom * (curOffsetX + box.x * dayWidth),
+      top: viewZoom * box.y - cont.scrollTop,
+      width: viewZoom * widthPx,
+      height: viewZoom * heightPx,
+    };
+    // Already visible: leave pan and zoom alone, just flash.
+    if (!isBoxInView(onScreen, { left: 0, top: 0, width: cont.clientWidth, height: cont.clientHeight })) {
+      setOffsetX(cont.clientWidth / (2 * viewZoom) - (box.x * dayWidth + widthPx / 2));
+      const targetTop = (box.y + heightPx / 2) * viewZoom - cont.clientHeight / 2;
+      cont.scrollTop = clamp(targetTop, 0, Math.max(0, cont.scrollHeight - cont.clientHeight));
+    }
+    if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current);
+    flashSeqRef.current += 1;
+    setFlash({ id, seq: flashSeqRef.current });
+    flashTimerRef.current = setTimeout(() => {
+      flashTimerRef.current = null;
+      setFlash(null);
+    }, FLASH_MS);
+  };
+  // Every render, guarded by the ref: cheap, and the readiness it waits on
+  // (features arriving, the container being measured) all arrive as renders.
+  useEffect(() => {
+    if (pendingFocusRef.current) tryFocusPending();
+  });
+  useEffect(
+    () => () => {
+      if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current);
+    },
+    [],
+  );
 
   // ---- imperative handle for the toolbar ----
   const todayMargin = () => todayMarginFor(containerRef.current?.clientWidth ?? 0);
@@ -1069,6 +1359,9 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
         return next;
       });
     },
+    timeScaleStep: (dir, anchorClientX) => applyTimeScale(stepTimeScale(timeScaleRef.current, dir), anchorClientX),
+    setTimeScaleAnchored: (next, anchorClientX) => applyTimeScale(next, anchorClientX),
+    resetTimeScale: () => applyTimeScale(1),
     resetView: () => {
       setViewZoom(1);
       setOffsetX(todayMargin() / 1 - dayWidth * todayIndex());
@@ -1079,11 +1372,15 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     centerOnDay: (day: number) => {
       setOffsetX(todayMargin() / viewZoom - dayWidth * day);
     },
-    addTaskAtCenter: async () => {
+    centerOnFeature: (id: string) => {
+      pendingFocusRef.current = id;
+      tryFocusPending();
+    },
+    addTaskAtCenter: async (opts) => {
       const cont = containerRef.current;
       const scrollTop = cont ? cont.scrollTop : 0;
       const visH = cont ? cont.clientHeight : 400;
-      const baseY = Math.max(10, Math.round((scrollTop + visH / 2) / viewZoom) - 40);
+      const baseY = opts?.baseY ?? Math.max(10, Math.round((scrollTop + visH / 2) / viewZoom) - 40);
       // New tasks always start at today's date, regardless of where the canvas
       // is currently scrolled horizontally — offset by the cascade so a second
       // add doesn't land on the first and hide it.
@@ -1093,7 +1390,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
       const { slot, dx, y } = nextPlacement(baseY);
       const x = todayIndex() + dx;
       const geom = { x, y, duration: 8, work: 1 };
-      const id = await addFeature({ ...geom, status: "planned", resources: [] });
+      const id = await addFeature({ ...geom, status: "planned", resources: [], ...(opts?.epicId ? { epicId: opts.epicId } : {}) });
       if (id) {
         claim(id, slot, geom);
         // Not awaited: the caller has a `markAdded` and a selection to do, and
@@ -1129,7 +1426,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
   return (
     <div className="flex flex-1 flex-col overflow-hidden no-select" style={{ background: "#FDFCF8" }}>
       {/* Ruler */}
-      <div className="flex flex-shrink-0" style={{ height: 46, background: "#FFFFFF", borderBottom: "1px solid #E2DFD9" }}>
+      <div ref={rulerRef} className="flex flex-shrink-0" style={{ height: 46, background: "#FFFFFF", borderBottom: "1px solid #E2DFD9", touchAction: "none" }}>
         <div style={{ position: "relative", flex: 1, overflow: "hidden" }}>
           <div style={{ position: "absolute", inset: 0, transform: `scaleX(${viewZoom})`, transformOrigin: "left top" }}>
             {weekends.map((d) => (
@@ -1138,7 +1435,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
             <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 20, borderBottom: "1px solid #F1F5F9" }}>
               {timeline.primary.map((seg) => (
                 <div key={seg.label + seg.left} style={{ position: "absolute", left: xForDay(seg.left), width: (seg.right - seg.left) * dayWidth, top: 0, height: 20, borderRight: "1px solid #F1F5F9", paddingLeft: 6, display: "flex", alignItems: "center", overflow: "hidden" }}>
-                  <span className="mono text-xs font-medium truncate" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})`, transformOrigin: "left" }}>{seg.label}</span>
+                  {(seg.right - seg.left) * dayWidth * viewZoom >= seg.label.length * 6.5 + 12 && <span className="mono text-xs font-medium truncate" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})`, transformOrigin: "left" }}>{seg.label}</span>}
                 </div>
               ))}
             </div>
@@ -1146,7 +1443,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               const nextDay = timeline.secondary[i + 1]?.day ?? t.day + (density === "day" ? 1 : density === "week" ? 7 : 30);
               return (
                 <div key={t.day} style={{ position: "absolute", left: xForDay(t.day), width: (nextDay - t.day) * dayWidth, top: 20, bottom: 0, borderLeft: "1px solid #D9DEE6", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                  <span className="mono text-xs" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})` }}>{t.label}</span>
+                  {(nextDay - t.day) * dayWidth * viewZoom >= t.label.length * 6.5 + 6 && <span className="mono text-xs" style={{ color: "#64748B", transform: `scaleX(${1 / viewZoom})` }}>{t.label}</span>}
                 </div>
               );
             })}
@@ -1184,7 +1481,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
             ))}
             <div style={{ position: "absolute", left: xForDay(referenceDay), top: 0, height: contentHeight, width: 2, background: "#EE7240", opacity: 0.7, pointerEvents: "none" }}>
               <span className="mono" style={{ position: "absolute", top: 4, left: 6, fontSize: 10, color: "#D85A28", background: "#F7E8DA", padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>
-                {referenceDay === todayIndex() ? "today" : dateForDay(referenceDay).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
+                {referenceDay === (today ?? todayIndex()) ? "today" : dateForDay(referenceDay).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
               </span>
             </div>
 
@@ -1202,9 +1499,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               // is now given. Keying this on `count` meant such an epic was
               // drawn at a fixed 8px from the left edge instead, ignoring the
               // bounds it actually had.
-              const hasSpan = ep.minX != null && ep.maxX != null;
-              const bandLeft = hasSpan ? xForDay(ep.minX as number) - 8 : 8;
-              const bandWidth = hasSpan ? ((ep.maxX as number) - (ep.minX as number)) * dayWidth + 16 : 220;
+              const { left: bandLeft, width: bandWidth } = epicBandRect(
+                ep,
+                displayFeatures.filter((f) => f.epicId === ep.id),
+                { dayWidth, offsetX },
+              );
               // Shown despite the filter, exactly as a just-added task is.
               const epicExempt = !!alwaysShowEpicIds?.has(ep.id);
               // Created and not yet engaged with — see isNewEpic. Drives both
@@ -1277,7 +1576,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     <EpicNameInput
                       name={ep.name}
                       color={ep.color}
-                      disabled={!canEdit}
+                      disabled={!epicEditable(ep.id)}
                       onCommit={(name) => void patchEpic(ep.id, { name })}
                     />
                     <span className="mono" style={{ fontSize: 9, color: "#64748B" }}>{ep.count} feat{ep.count === 1 ? "" : "s"}</span>
@@ -1300,7 +1599,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                       </button>
                     )}
                   </div>
-                  {canEdit && (
+                  {epicEditable(ep.id) && ep.count === 0 && (
                     <>
                       <div onPointerDown={(e) => startEpicResize("top", ep, e)} title={t("canvas.resizeTop")} style={{ position: "absolute", top: -4, left: 12, right: 12, height: 8, cursor: "ns-resize", pointerEvents: "auto" }} />
                       <div onPointerDown={(e) => startEpicResize("bottom", ep, e)} title={t("canvas.resizeBottom")} style={{ position: "absolute", bottom: -4, left: 12, right: 12, height: 8, cursor: "ns-resize", pointerEvents: "auto" }} />
@@ -1349,7 +1648,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
             {displayFeatures.map((box) => {
               const meta = statusMetaInCycle(box.status, box, pulse);
               const left = xForDay(box.x);
-              const width = Math.max(box.duration * dayWidth, 34);
+              const width = Math.max(box.duration * dayWidth, MIN_TASK_PX);
               // Slide the name along the box when the box starts off the left,
               // so a long task says which task it is instead of filling the
               // screen anonymously. Zero for every box whose start is visible.
@@ -1361,7 +1660,11 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               const height = epicsShrunk ? 26 : boxHeight(box, graph);
               const unassigned = !box.resources || box.resources.length === 0;
               const selected = selectedId === box.id;
-              const dragOver = dragOverBoxId === box.id;
+              const flashing = flash?.id === box.id;
+              // Accepts a dropped subtask: the same gate as moving the box.
+              const subtaskDroppable = canEditFeature(box) && box.status !== "done";
+              const subtaskSlot = subtaskTarget?.taskId === box.id ? subtaskTarget.slot : null;
+              const dragOver = dragOverBoxId === box.id || (subtaskSlot != null && !expanded);
               // `matchOf`, not a fifth copy of the predicate. This block used to
               // recompute the whole thing inline, which is how the just-added
               // exemption came to work in compact mode and not here: the
@@ -1405,6 +1708,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                 <div
                   key={box.id}
                   {...{ [FEATURE_ATTR]: box.id }}
+                  {...(subtaskDroppable ? { [DROP_ATTR]: box.id, [DROP_COUNT_ATTR]: (box.children || []).length } : {})}
                   // Glide to a new lane when a neighbour's move or resize
                   // repacks the layout. The box being dragged is the exception,
                   // where a transition reads as lag rather than as motion — but
@@ -1415,15 +1719,15 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     // `canvas-box` always: it carries the dim/undim fade, which
                     // used to be an inline style and in that form cancelled the
                     // settle it sat beside.
-                    dragId !== box.id
+                    (dragId !== box.id
                       ? "canvas-box canvas-settle"
                       : dragOverlay?.lockY != null
                         ? "canvas-box canvas-settle--top"
-                        : "canvas-box"
+                        : "canvas-box") + (flashing ? (flash.seq % 2 ? " canvas-box--flash-a" : " canvas-box--flash-b") : "")
                   }
                   onPointerDown={(e) => startBoxInteraction(box, e)}
                   onContextMenu={(e) => e.preventDefault()}
-                  onPointerEnter={(e) => { if (!coarse && showHover && !dragId && !isPanning) setHoverCard({ x: e.clientX, y: e.clientY, box }); }}
+                  onPointerEnter={(e) => { if (!coarse && showHover && !dragId && !isPanning && !subtaskDrag) setHoverCard({ x: e.clientX, y: e.clientY, box }); }}
                   onPointerLeave={() => { if (!coarse) setHoverCard((h) => (h && h.box.id === box.id ? null : h)); }}
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1449,9 +1753,9 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     background: meta.bg,
                     border: `2px ${unassigned ? "dashed" : "solid"} ${dragOver ? "#EE7240" : meta.border}`,
                     borderRadius: 8,
-                    boxShadow: dragOver ? "0 0 0 3px rgba(34,211,238,0.35)" : selected ? "0 0 0 2px #EE7240, 0 6px 14px rgba(15,23,42,.15)" : "0 1px 3px rgba(15,23,42,.08)",
+                    boxShadow: dragOver ? "0 0 0 3px rgba(34,211,238,0.35)" : flashing ? "0 0 0 3px #EE7240, 0 0 0 8px rgba(238,114,64,0.4), 0 6px 14px rgba(15,23,42,.15)" : selected ? "0 0 0 2px #EE7240, 0 6px 14px rgba(15,23,42,.15)" : "0 1px 3px rgba(15,23,42,.08)",
                     cursor: dragId === box.id ? (vertBlocked ? "not-allowed" : "grabbing") : "grab",
-                    zIndex: dragId === box.id ? 30 : selected ? 20 : 10,
+                    zIndex: dragId === box.id ? 30 : selected || flashing ? 20 : 10,
                     userSelect: "none",
                     overflow: "hidden",
                     touchAction: "none",
@@ -1549,13 +1853,40 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                     </div>
                   ) : (
                     <div className="px-2 py-1" style={{ overflow: "hidden" }}>
-                      {box.children!.map((c) => {
+                      {box.children!.map((c, i, all) => {
                         const cm = statusMetaInCycle(c.status, box, pulse);
                         const resp = c.resources?.[0] ? resourceById[c.resources[0]] : null;
+                        const lifted = subtaskDrag?.fromId === box.id && subtaskDrag.subtaskId === c.id;
+                        const line = subtaskSlot === i ? "inset 0 2px 0 #EE7240" : subtaskSlot === all.length && i === all.length - 1 ? "inset 0 -2px 0 #EE7240" : undefined;
+                        // Grips on the selected box only (SM7), like the side
+                        // resize grips. Sized in screen pixels, capped at the row.
+                        const grip = Math.min(27, 16 / viewZoom);
                         return (
-                          <div key={c.id} className="flex items-center gap-1.5" style={{ height: 27, borderBottom: "1px solid rgba(15,23,42,0.05)" }}>
+                          <div
+                            key={c.id}
+                            {...{ [ROW_ATTR]: i, [ROW_TASK_ATTR]: box.id }}
+                            className="flex items-center gap-1.5"
+                            style={{ height: 27, borderBottom: "1px solid rgba(15,23,42,0.05)", boxShadow: line, opacity: lifted ? 0.4 : 1 }}
+                          >
+                            {selected && subtaskDroppable && (
+                              <span
+                                role="button"
+                                aria-label={t("canvas.dragSubtask")}
+                                title={t("canvas.dragSubtask")}
+                                onPointerDown={(e) => beginSubtaskDrag(e, { fromId: box.id, subtaskId: c.id, fromIndex: i, title: c.title }, (toId) => {
+                                  const to = usePulseStore.getState().features.find((f) => f.id === toId);
+                                  showToast(t("details.subtaskMoved", { title: c.title, task: to?.title || t("common.untitledTask") }));
+                                })}
+                                className="flex items-center justify-center"
+                                // Above the side resize handle, which overlaps
+                                // the row's left edge and is later in the DOM.
+                                style={{ position: "relative", zIndex: 4, width: grip, height: grip, marginLeft: -4, flexShrink: 0, cursor: "grab", touchAction: "none", color: "#94A3B8" }}
+                              >
+                                <Icon name="drag_indicator" size={grip} />
+                              </span>
+                            )}
                             <span style={{ width: 7, height: 7, borderRadius: "50%", background: cm.border, flexShrink: 0 }} />
-                            <span className="text-xs truncate flex-1" title={c.title} style={{ color: "#334155" }}>{c.title}</span>
+                            <SubtaskRowTitle text={c.title} done={c.status === DONE_STATUS_ID} />
                             {resp ? (
                               <ResourceBadge resourceId={resp.id} size={16} title={resp.name} />
                             ) : (
@@ -1678,3 +2009,18 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
     </div>
   );
 });
+
+/** A subtask's title on an expanded box. Rows are narrow and truncate, so the
+ * full title shows on hover — through `useFullTextTip`, not the browser's
+ * `title` attribute it replaces, which waits about a second and cannot be
+ * styled. On touch, the full title is in the Details panel, one tap away. */
+function SubtaskRowTitle({ text, done }: { text: string; done?: boolean }) {
+  const { handlers, tip } = useFullTextTip(text);
+  return (
+    <>
+      {/* Done subtasks are struck through and muted, so what is left reads at a glance. */}
+      <span className="text-xs truncate flex-1" {...handlers} style={{ color: done ? "#94A3B8" : "#334155", textDecoration: done ? "line-through" : undefined }}>{text}</span>
+      {tip}
+    </>
+  );
+}

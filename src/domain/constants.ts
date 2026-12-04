@@ -3,6 +3,10 @@ import type { Cycle, FeatureStatus, StatusDef, StatusQualification } from "@/typ
 // Canvas layout constants — ported 1:1 from the prototype.
 export const BASE_DAY_WIDTH = 26; // px per day at 100% in DAY view
 export const RULER_HEIGHT = 46;
+/** Horizontal time scale (px per day multiplier), independent of the whole-canvas viewZoom. */
+export const TIME_SCALE_MIN = 0.25;
+export const TIME_SCALE_MAX = 4;
+export const TIME_SCALE_STEP = 1.25;
 export const CONTENT_MIN_HEIGHT = 1300;
 export const RES_LABEL_W = 320; // width of the resource-label column in the assignment panel
 

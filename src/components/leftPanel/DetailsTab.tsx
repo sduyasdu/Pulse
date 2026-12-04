@@ -16,7 +16,7 @@ import {
 } from "@/domain/graphEffort";
 import { dayIndexFromDateInputValue, fmtDate, toDateInputValue, todayIndex } from "@/domain/dateUtils";
 import { LABEL_COLORS, colorForName, statusesForTask, statusMetaOf, cyclesOf, cycleOfTask, DONE_STATUS_ID } from "@/domain/constants";
-import { cycleChangeEffect } from "@/domain/cycleBoard";
+import { cycleChangeEffect, remapSubtasksToCycle } from "@/domain/cycleBoard";
 import { labelOf, translateStatuses } from "@/domain/seedLabels";
 import { Attachments } from "@/components/shared/Attachments";
 import { RichTextEditor } from "@/components/shared/RichTextEditor";
@@ -26,15 +26,42 @@ import { FeatureCosts } from "./FeatureCosts";
 import { COSTS_ENABLED } from "@/domain/flags";
 import { useDebouncedText } from "@/hooks/useDebouncedText";
 import { useT } from "@/i18n";
+import { MoveSubtaskPicker } from "./MoveSubtaskPicker";
+import { beginSubtaskDrag } from "@/components/shared/subtaskDrag";
+import { useSubtaskDragStore } from "@/stores/subtaskDragStore";
+import { DROP_ATTR, DROP_COUNT_ATTR, ROW_ATTR, ROW_TASK_ATTR } from "@/domain/subtaskDrop";
+import { showToast } from "@/stores/undoStore";
+import { useFullTextTip } from "@/components/shared/useFullTextTip";
+import { CoOwnersField } from "@/components/shared/CoOwnersField";
+import { ResourceSelect } from "@/components/shared/ResourceSelect";
 
 interface DetailsTabProps {
   feature: Feature;
   canEdit: boolean;
   onClose: () => void;
   onDuplicate: () => void;
+  /** Show this task on the canvas (switches view if needed). Absent = no button. */
+  onLocate?: () => void;
   /** Desktop hosts comments in their own right-panel tab, so hide the inline
    * thread there; mobile keeps it inline (no tabs). */
   hideComments?: boolean;
+  /** May the user write to this other task? Decides where a subtask can be
+   * moved (Subtask-Move-Spec SM1). Absent = nowhere, which hides the button. */
+  canEditTarget?: (f: Feature) => boolean;
+  /** What the caller may do to this task beyond editing it (Ownership-Spec §3).
+   * Absent = everything `canEdit` allows, which is the editor's answer. */
+  access?: TaskAccess;
+}
+
+/** Ownership-Spec §3, per task: computed by the host from the caller's scope
+ * (domain/permissions), mirrored by firestore.rules. */
+export interface TaskAccess {
+  /** May set who leads / co-owns it (OW5). */
+  changeOwnership: boolean;
+  /** May duplicate or delete it — creating/deleting in its epic (OW4). */
+  createDelete: boolean;
+  /** May move it into this epic (OW6). */
+  moveToEpic: (epicId: string | null) => boolean;
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -67,7 +94,7 @@ const PANEL_ACTION_OFF =
 const PLAN_ON = { background: "#EE7240", color: "#0A1428" } as const;
 const PLAN_OFF = { background: "#F1F5F9", color: "#64748B" } as const;
 
-export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, hideComments }: DetailsTabProps) {
+export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate, onLocate, hideComments, canEditTarget, access }: DetailsTabProps) {
   // A "done" task is locked: every content field is read-only. Only the status
   // (so it can be reopened) and the duplicate/delete actions stay on the real
   // permission. Reusing the name `canEdit` means all field bindings below pick
@@ -75,6 +102,8 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
   const t = useT();
   const locked = feature.status === "done";
   const canEdit = canEditProp && !locked;
+  const canChangeOwnership = canEdit && (access?.changeOwnership ?? true);
+  const canCreateDelete = canEditProp && (access?.createDelete ?? true);
   const epics = usePulseStore((s) => s.epics);
   const resources = usePulseStore((s) => s.resources);
   const pulse = usePulseStore((s) => s.pulse);
@@ -95,6 +124,18 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
   const addSubtask = usePulseStore((s) => s.addSubtask);
   const patchSubtask = usePulseStore((s) => s.patchSubtask);
   const removeSubtask = usePulseStore((s) => s.removeSubtask);
+  const moveSubtask = usePulseStore((s) => s.moveSubtask);
+  const features = usePulseStore((s) => s.features);
+  // Subtask moves (Subtask-Move-Spec §2–4).
+  const [movePicker, setMovePicker] = useState<{ subtaskId: string; anchor: DOMRect } | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const dragging = useSubtaskDragStore((s) => (s.drag?.fromId === feature.id ? s.drag.subtaskId : null));
+  const dropSlot = useSubtaskDragStore((s) => (s.drag && s.target?.taskId === feature.id ? s.target.slot : null));
+  const confirmMoved = (subtaskTitle: string, toId: string) => {
+    const to = usePulseStore.getState().features.find((f) => f.id === toId);
+    showToast(t("details.subtaskMoved", { title: subtaskTitle, task: to?.title || t("common.untitledTask") }));
+  };
+  const canMoveOut = !!canEditTarget && features.some((f) => f.id !== feature.id && f.status !== DONE_STATUS_ID && canEditTarget(f));
   const addAttachment = usePulseStore((s) => s.addAttachment);
   const removeAttachment = usePulseStore((s) => s.removeAttachment);
 
@@ -123,7 +164,11 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
       });
       if (!ok) return;
     }
-    void patchFeature(feature.id, { cycleId: targetId });
+    // Subtasks follow the parent's cycle, so any holding a stage the target
+    // lacks move with it, in the SAME write as cycleId: two writes would leave
+    // a moment where the subtask reads as an unknown stage (grey badge).
+    const children = remapSubtasksToCycle(feature.children, target);
+    void patchFeature(feature.id, children !== feature.children ? { cycleId: targetId, children } : { cycleId: targetId });
   };
 
   const [expandedSubs, setExpandedSubs] = useState<Record<string, boolean>>({});
@@ -199,8 +244,21 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
       >
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold mono" style={{ color: "#64748B" }}>{t("details.taskDetails")}</span>
-          {canEditProp && (
+          {(canEditProp || onLocate) && (
             <div className="flex items-center gap-1.5">
+              {/* Read-only, so viewers get it too — outside the canEditProp gate. */}
+              {onLocate && (
+              <button
+                title={t("details.showOnCanvas")}
+                aria-label={t("details.showOnCanvas")}
+                onClick={onLocate}
+                className="rounded"
+                style={{ width: 20, height: 20, display: "flex", alignItems: "center", justifyContent: "center", background: "#F1F5F9" }}
+              >
+                <Icon name="my_location" size={13} style={{ color: "#64748B" }} />
+              </button>
+              )}
+              {canEditProp && (<>
               {/* Always rendered, disabled rather than hidden when the task is
                   locked (status done). Whether a baseline exists is information
                   a reader still wants; hiding the control removed the answer
@@ -220,6 +278,7 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
               >
                 <Icon name="keep" size={13} />
               </button>
+              {canCreateDelete && (<>
               <button
                 title={t("details.duplicateTask")}
                 onClick={onDuplicate}
@@ -241,6 +300,8 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
               >
                 <Icon name="delete" size={13} style={{ color: "#9F1D23" }} />
               </button>
+              </>)}
+              </>)}
             </div>
           )}
         </div>
@@ -271,28 +332,41 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
             className="mt-1 w-full text-sm border rounded px-2 py-1.5"
             style={{ borderColor: "#E2DFD9" }}
           >
-            <option value="">{t("common.none")}</option>
+            <option value="" disabled={access ? !access.moveToEpic(null) : false}>{t("common.none")}</option>
             {epics.map((ep) => (
-              <option key={ep.id} value={ep.id}>{ep.name}</option>
+              // OW6: an epic the task would fall out of the caller's reach in.
+              <option key={ep.id} value={ep.id} disabled={access && ep.id !== feature.epicId ? !access.moveToEpic(ep.id) : false}>{ep.name}</option>
             ))}
           </select>
         </div>
         <div className="flex-1">
           <span className="mono text-xs" style={{ color: "#64748B" }}>{t("details.teamLeader")}</span>
-          <select
-            value={feature.lead || ""}
-            disabled={!canEdit}
-            onChange={(e) => void patchFeature(feature.id, { lead: e.target.value || null })}
-            className="mt-1 w-full text-sm border rounded px-2 py-1.5"
-            style={{ borderColor: feature.lead ? "#F5A524" : "#E2DFD9" }}
-          >
-            <option value="">{t("common.none")}</option>
-            {(feature.resources || []).map((r) => (
-              <option key={r} value={r}>★ {resources.find((x) => x.id === r)?.name || r}</option>
-            ))}
-          </select>
+          <div className="mt-1">
+            <ResourceSelect
+              resources={(feature.resources || []).map((id) => resources.find((x) => x.id === id)).filter((r): r is Resource => !!r)}
+              value={feature.lead || null}
+              disabled={!canChangeOwnership}
+              onChange={(id) => void patchFeature(feature.id, { lead: id })}
+              placeholder={t("details.setLeader")}
+              removeTitle={t("details.removeLeader")}
+              accent="#F5A524"
+              ariaLabel={t("details.teamLeader")}
+            />
+          </div>
           {(feature.resources || []).length === 0 && <div className="mono text-xs mt-1" style={{ color: "#78859A" }}>{t("details.assignFirst")}</div>}
         </div>
+      </div>
+
+      {/* Ownership-Spec §5. Any resource in the Beat, not only those assigned:
+          co-owning is about who may edit it, not who does the work. */}
+      <div>
+        <span className="mono text-xs" style={{ color: "#64748B" }}>{t("owners.coOwners")}</span>
+        <CoOwnersField
+          resources={resources}
+          value={feature.coOwners}
+          disabled={!canChangeOwnership}
+          onChange={(next) => void patchFeature(feature.id, { coOwners: next })}
+        />
       </div>
 
       <div>
@@ -358,16 +432,55 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
         <span className="mono text-xs" style={{ color: "#64748B" }}>
           {t("details.subtasks")} {(feature.children || []).length > 0 && `(${feature.children!.length})`}
         </span>
-        <div className="flex flex-col gap-1.5 mt-2">
+        <div
+          className="flex flex-col gap-1.5 mt-2"
+          {...(canEdit ? { [DROP_ATTR]: feature.id, [DROP_COUNT_ATTR]: (feature.children || []).length } : {})}
+        >
           {(feature.children || []).length === 0 && <span className="mono text-xs" style={{ color: "#78859A" }}>{t("details.noSubtasks")}</span>}
-          {(feature.children || []).map((c) => {
+          {(feature.children || []).map((c, i, all) => {
             const cm = statusMetaOf(c.status, statuses);
-            const open = !!expandedSubs[c.id];
+            const lifted = dragging === c.id;
+            const open = !!expandedSubs[c.id] && !lifted;
+            // Insertion line: above this row, or below the last one.
+            const lineAbove = dropSlot === i;
+            const lineBelow = dropSlot === all.length && i === all.length - 1;
             const respId = c.resources?.[0] ?? null;
             const resp = respId ? resources.find((x) => x.id === respId) ?? null : null;
             return (
-              <div key={c.id} className="rounded" style={{ border: "1px solid #E2DFD9" }}>
+              <div
+                key={c.id}
+                {...{ [ROW_ATTR]: i, [ROW_TASK_ATTR]: feature.id }}
+                className="rounded"
+                style={{
+                  border: "1px solid #E2DFD9",
+                  opacity: lifted ? 0.4 : 1,
+                  boxShadow: lineAbove ? "0 -3px 0 -1px #EE7240" : lineBelow ? "0 3px 0 -1px #EE7240" : undefined,
+                }}
+              >
                 <div className="flex items-center gap-1.5 px-2 py-1.5">
+                  {canEdit && (
+                    // Always visible, not hover-revealed (SM3): hover does not
+                    // exist on touch and this is the phone's only subtask list.
+                    // touch-action on the grip alone, so the row still scrolls.
+                    <button
+                      className="no-press flex items-center justify-center"
+                      title={t("details.dragToReorder")}
+                      aria-label={t("details.dragToReorder")}
+                      onPointerDown={(e) => beginSubtaskDrag(e, { fromId: feature.id, subtaskId: c.id, fromIndex: i, title: c.title }, (toId) => confirmMoved(c.title, toId))}
+                      onKeyDown={(e) => {
+                        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                        e.preventDefault();
+                        const to = e.key === "ArrowUp" ? i - 1 : i + 1;
+                        if (to < 0 || to >= all.length) return;
+                        void moveSubtask(feature.id, c.id, feature.id, to).then((ok) => {
+                          if (ok) setAnnounce(t("details.subtaskPosition", { n: to + 1, total: all.length }));
+                        });
+                      }}
+                      style={{ flexShrink: 0, width: 16, marginLeft: -4, cursor: "grab", touchAction: "none", color: "#94A3B8" }}
+                    >
+                      <Icon name="drag_indicator" size={16} />
+                    </button>
+                  )}
                   <button onClick={() => setExpandedSubs((s) => ({ ...s, [c.id]: !s[c.id] }))} title={open ? t("details.collapse") : t("details.expand")} className="flex items-center justify-center" style={{ flexShrink: 0, width: 22 }}>
                     <Icon name={open ? "keyboard_arrow_down" : "chevron_right"} size={22} style={{ color: "#475569" }} />
                   </button>
@@ -382,6 +495,16 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
                   <span style={{ width: 8, height: 8, borderRadius: "50%", background: cm.border, flexShrink: 0 }} />
                   <SubtaskTitleInput title={c.title} disabled={!canEdit} done={c.status === "done"} onCommit={(v) => void patchSubtask(feature.id, c.id, { title: v })} />
                   {resp && <ResourceBadge resourceId={resp.id} size={16} title={t("details.responsibleName", { name: resp.name })} />}
+                  {canEdit && canMoveOut && (
+                    <button
+                      onClick={(e) => setMovePicker({ subtaskId: c.id, anchor: e.currentTarget.getBoundingClientRect() })}
+                      title={t("details.moveSubtask")}
+                      aria-label={t("details.moveSubtask")}
+                      aria-haspopup="dialog"
+                    >
+                      <Icon name="move_item" size={14} style={{ color: "#64748B" }} />
+                    </button>
+                  )}
                   {canEdit && (
                     <button onClick={async (e) => { if (await confirmAt(e, { message: t("details.deleteSubtaskMsg", { title: c.title }) })) void removeSubtask(feature.id, c.id); }} title={t("details.deleteSubtask")}>
                       <Icon name="close" size={13} style={{ color: "#64748B" }} />
@@ -390,12 +513,12 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
                 </div>
                 {open && (
                   <div className="px-2 pb-2 border-t" style={{ borderColor: "#F1F5F9" }}>
-                    <div className="flex items-center gap-1.5 mt-1.5">
+                    <div className="flex items-center gap-1.5 mt-1.5 min-w-0">
                       <select
                         value={c.status}
                         disabled={!canEdit}
                         onChange={(e) => setSubtaskStatus(c, e.target.value as Subtask["status"])}
-                        className="mono text-xs border rounded px-1 py-0.5 flex-1"
+                        className="mono text-xs border rounded px-1 py-0.5 flex-1 min-w-0 max-w-full"
                         style={{ borderColor: "#E2DFD9" }}
                       >
                         {statuses.map((s) => (
@@ -407,7 +530,7 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
                     <div className="mt-1.5">
                       <span className="mono" style={{ fontSize: 9, color: "#64748B" }}>{t("details.responsible")}</span>
                       <div className="mt-1">
-                        <ResponsibleSelect
+                        <ResourceSelect
                           resources={resources}
                           value={respId}
                           disabled={!canEdit}
@@ -425,6 +548,27 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
             );
           })}
         </div>
+        <span aria-live="polite" className="sr-only">{announce}</span>
+        {movePicker && canEditTarget && (() => {
+          const sub = (feature.children || []).find((c) => c.id === movePicker.subtaskId);
+          if (!sub) return null;
+          return (
+            <MoveSubtaskPicker
+              source={feature}
+              subtask={sub}
+              canEditTarget={canEditTarget}
+              anchor={movePicker.anchor}
+              onClose={() => setMovePicker(null)}
+              onPick={(target) => {
+                setMovePicker(null);
+                // Appended, and the panel stays on this task (SM2).
+                void moveSubtask(feature.id, sub.id, target.id, (target.children || []).length).then((ok) => {
+                  if (ok) confirmMoved(sub.title, target.id);
+                });
+              }}
+            />
+          );
+        })()}
         {canEdit && (
           <button onClick={() => void addSubtask(feature.id)} className={`${PANEL_ACTION} mt-2`}>
             <Icon name="add" size={17} />
@@ -705,14 +849,20 @@ export function DetailsTab({ feature, canEdit: canEditProp, onClose, onDuplicate
 
 function SubtaskTitleInput({ title, disabled, done, onCommit }: { title: string; disabled: boolean; done?: boolean; onCommit: (v: string) => void }) {
   const [local, onChange] = useDebouncedText(title, onCommit);
+  // The field is narrow and a long title is clipped mid-word; show it whole.
+  const { handlers, tip } = useFullTextTip(local);
   return (
-    <input
-      value={local}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      className="text-xs font-medium flex-1 bg-transparent"
-      style={{ border: "none", outline: "none", color: done ? "#94A3B8" : "#334155", textDecoration: done ? "line-through" : "none", minWidth: 0 }}
-    />
+    <>
+      <input
+        value={local}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        {...handlers}
+        className="text-xs font-medium flex-1 bg-transparent"
+        style={{ border: "none", outline: "none", color: done ? "#94A3B8" : "#334155", textDecoration: done ? "line-through" : "none", minWidth: 0 }}
+      />
+      {tip}
+    </>
   );
 }
 
@@ -810,7 +960,7 @@ function SubtaskDates({ subtask, disabled, onPatch }: { subtask: Subtask; disabl
 }
 
 /** Status picker in the panel's standard dropdown shape (button + panel, same
- * as ResponsibleSelect) instead of a native <select>: a native option list
+ * as ResourceSelect) instead of a native <select>: a native option list
  * can't carry the status colour, and the colour is how the board is read. */
 function StatusSelect({
   statuses,
@@ -825,18 +975,20 @@ function StatusSelect({
 }) {
   const [open, setOpen] = useState(false);
   const current = statusMetaOf(value, statuses);
-  const dot = (color: string) => <span style={{ width: 10, height: 10, borderRadius: "50%", background: color, flexShrink: 0 }} />;
+  const dot = (color: string) => <span style={{ width: 10, height: 10, borderRadius: "50%", background: color, flexShrink: 0, pointerEvents: "none" }} />;
   return (
     <div className="relative">
       <button
+        type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 w-full text-sm border rounded px-2 py-1.5"
+        // no-press: the global hover scale moves a full-width trigger's edges out from under the cursor between hover and press, so clicks on the arrow/edges were dropped.
+        className={`no-press hoverable flex items-center gap-2 w-full text-sm border rounded px-2 py-1.5 ${disabled ? "cursor-default" : "cursor-pointer"}`}
         style={{ borderColor: "#E2DFD9", background: disabled ? "#F8FAFC" : "#FFFFFF", minWidth: 0 }}
       >
         {dot(current.border)}
-        <span className="truncate" style={{ color: "#334155" }}>{current.label}</span>
-        <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={15} style={{ marginLeft: "auto", color: "#94A3B8" }} />
+        <span className="pointer-events-none flex-1 min-w-0 text-left truncate" style={{ color: "#334155" }}>{current.label}</span>
+        <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={15} className="pointer-events-none" style={{ marginLeft: "auto", color: "#94A3B8" }} />
       </button>
       {open && !disabled && (
         <>
@@ -864,73 +1016,6 @@ function StatusSelect({
             </div>
           </div>
         </>
-      )}
-    </div>
-  );
-}
-
-function ResponsibleSelect({ resources, value, disabled, onChange }: { resources: Resource[]; value: string | null; disabled: boolean; onChange: (id: string | null) => void }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const current = resources.find((r) => r.id === value) ?? null;
-  const query = q.trim().toLowerCase();
-  const filtered = resources.filter((r) => !query || r.name.toLowerCase().includes(query) || (r.type || "").toLowerCase().includes(query));
-  const pick = (id: string | null) => {
-    onChange(id);
-    setOpen(false);
-    setQ("");
-  };
-  const badge = (r: Resource, size: number) => <ResourceBadge resourceId={r.id} size={size} />;
-  return (
-    <div>
-      <div className="flex items-center gap-1">
-        <button
-          disabled={disabled}
-          onClick={() => setOpen((o) => !o)}
-          className="flex items-center gap-1.5 flex-1 border rounded px-2 py-1"
-          style={{ borderColor: "#E2DFD9", background: disabled ? "#F8FAFC" : "#FFFFFF", minWidth: 0 }}
-        >
-          {current ? (
-            <>
-              {badge(current, 16)}
-              <span className="text-xs truncate" style={{ color: "#334155" }}>{current.name}</span>
-            </>
-          ) : (
-            <span className="text-xs" style={{ color: "#94A3B8" }}>{t("details.setResponsible")}</span>
-          )}
-          <Icon name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={13} style={{ marginLeft: "auto", color: "#94A3B8" }} />
-        </button>
-        {current && !disabled && (
-          <button onClick={() => pick(null)} title={t("details.removeResponsible")} className="flex-shrink-0 rounded" style={{ width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center", background: "#FDEBEC" }}>
-            <Icon name="close" size={12} style={{ color: "#9F1D23" }} />
-          </button>
-        )}
-      </div>
-      {open && !disabled && (
-        <div className="mt-1 rounded border" style={{ borderColor: "#E2DFD9", background: "#FFFFFF" }}>
-          <input
-            autoFocus
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t("filter.search")}
-            className="text-xs w-full px-2 py-1 border-b"
-            style={{ borderColor: "#F1F5F9", outline: "none" }}
-          />
-          <div style={{ maxHeight: 150, overflowY: "auto" }}>
-            <button onClick={() => pick(null)} className="flex items-center gap-1.5 w-full px-2 py-1 text-left">
-              <span className="text-xs" style={{ color: "#94A3B8" }}>{t("common.none")}</span>
-            </button>
-            {filtered.map((r) => (
-              <button key={r.id} onClick={() => pick(r.id)} className="flex items-center gap-1.5 w-full px-2 py-1 text-left" style={{ background: r.id === value ? "#FFF7F1" : undefined }}>
-                {badge(r, 16)}
-                <span className="text-xs truncate" style={{ color: "#334155" }}>{r.name}</span>
-                {r.type && <span className="mono" style={{ marginLeft: "auto", fontSize: 9, color: "#94A3B8" }}>{r.type}</span>}
-              </button>
-            ))}
-            {filtered.length === 0 && <div className="text-xs px-2 py-1.5" style={{ color: "#94A3B8" }}>{t("filter.noMatches")}</div>}
-          </div>
-        </div>
       )}
     </div>
   );

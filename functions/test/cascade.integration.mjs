@@ -30,13 +30,20 @@ const gone = (ref) => async () => !(await ref.get()).exists;
   const r = db.doc(`pulses/${P}/resources/rX`);
   const f = db.doc(`pulses/${P}/features/fX`);
   await r.set({ id: "rX", name: "R", linkedUid: null });
-  await f.set({ id: "fX", title: "T", resources: ["rX", "rY"], children: [{ id: "s1", resources: ["rX"] }], lead: "rX" });
+  const e = db.doc(`pulses/${P}/epics/eX`);
+  await f.set({ id: "fX", title: "T", resources: ["rX", "rY"], children: [{ id: "s1", resources: ["rX"] }], lead: "rX", coOwners: ["rX", "rY"] });
+  await e.set({ id: "eX", name: "E", color: "#000", y0: 0, y1: 1, owner: "rX", coOwners: ["rY", "rX"] });
   await r.delete();
   await waitUntil(async () => !(await f.get()).data()?.resources?.includes("rX"), "SF8 strip");
   const d = (await f.get()).data();
   assert(eq(d.resources, ["rY"]), "SF8: resource removed from feature.resources");
   assert(eq(d.children[0].resources, []), "SF8: resource removed from subtask.resources");
   assert((d.lead ?? null) === null, "SF8: lead cleared when the lead resource is deleted");
+  assert(eq(d.coOwners, ["rY"]), "SF8: resource removed from feature.coOwners");
+  await waitUntil(async () => ((await e.get()).data()?.owner ?? null) === null, "SF8 epic strip");
+  const ed = (await e.get()).data();
+  assert((ed.owner ?? null) === null, "SF8: epic owner cleared when the owner resource is deleted");
+  assert(eq(ed.coOwners, ["rY"]), "SF8: resource removed from epic.coOwners");
 }
 
 // ── SF9: epic delete clears epicId on its features ──────────────────────────

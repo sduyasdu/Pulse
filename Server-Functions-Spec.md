@@ -65,6 +65,11 @@ here (an `SF#`) and references it. See §4 (Adding an entry).
 
 ### SF1 — Feature denormalization maintainer
 
+> **Extended 2026-11-19 (`Ownership-Spec.md` §2):** also owns `Feature.coOwnerUids`,
+> and — through `onEpicWriteDenorm` — `Epic.ownerUid` / `Epic.coOwnerUids`. The
+> `linkedUid` fan-out recomputes epics as well as features. SF8 strips a deleted
+> resource from `coOwners` and from an epic's `owner`/`coOwners`.
+
 **Owns:** the two scalar fields the permission rules read to enforce the scoped roles:
 - `Feature.assignedUids: string[]` — the linked account uid of **every** resource
   assigned to the feature **or any of its subtasks** (`Resource.linkedUid` for each

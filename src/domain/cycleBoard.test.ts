@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCycleBoard, matchesCycleFilter, sectionOfTask, canDropInSection, placeColumns, cycleChangeEffect, UNMAPPED_STATUS_ID } from "./cycleBoard";
+import { buildCycleBoard, matchesCycleFilter, sectionOfTask, canDropInSection, placeColumns, cycleChangeEffect, remapSubtasksToCycle, UNMAPPED_STATUS_ID } from "./cycleBoard";
 import type { Cycle, Epic, Feature } from "@/types";
 
 /**
@@ -401,5 +401,49 @@ describe("moving a task to another cycle (CY2b)", () => {
     expect(cycleChangeEffect({ status: "qa", cycleId: "std" }, review, "done").orphanedStatus).toBe("qa");
     const withQa: Cycle = { id: "q", name: "Q", statuses: [{ id: "qa", label: "QA", color: "#000" }] };
     expect(cycleChangeEffect({ status: "qa", cycleId: "std" }, withQa, "done").keepsStatus).toBe(true);
+  });
+});
+
+describe("remapSubtasksToCycle: subtasks follow the parent to another cycle", () => {
+  const sub = (id: string, status: string) => ({ id, title: id, status, resources: [] as string[] });
+
+  it("moves a subtask on a stage the target lacks to the target's first stage", () => {
+    // The reported bug: "in-progress" is Standard's, Review has no such stage,
+    // so the subtask kept an id that resolves to nothing (grey badge).
+    const out = remapSubtasksToCycle([sub("a", "in-progress")], review)!;
+    expect(out[0].status).toBe("planned");
+  });
+
+  it("uses the target's own first stage, not a hardcoded 'planned'", () => {
+    const custom: Cycle = { id: "c", name: "C", statuses: [{ id: "backlog", label: "Backlog", color: "#000" }, DONE] };
+    expect(remapSubtasksToCycle([sub("a", "in-progress")], custom)![0].status).toBe("backlog");
+  });
+
+  it("keeps a status the target defines", () => {
+    const children = [sub("a", "planned")];
+    expect(remapSubtasksToCycle(children, review)).toBe(children);
+  });
+
+  it("keeps done as done", () => {
+    const children = [sub("a", "done")];
+    expect(remapSubtasksToCycle(children, review)).toBe(children);
+  });
+
+  it("returns the same array when nothing changes, and a new one when something does", () => {
+    const same = [sub("a", "planned"), sub("b", "done")];
+    expect(remapSubtasksToCycle(same, review)).toBe(same);
+    const mixed = [sub("a", "planned"), sub("b", "in-progress")];
+    const out = remapSubtasksToCycle(mixed, review)!;
+    expect(out).not.toBe(mixed);
+    expect(out.map((c) => c.status)).toEqual(["planned", "planned"]);
+    expect(mixed[1].status).toBe("in-progress"); // input untouched
+  });
+
+  it("leaves other subtask fields alone and passes empty/absent through", () => {
+    const c = { ...sub("a", "in-progress"), finishedAt: null, notes: "n" };
+    expect(remapSubtasksToCycle([c], review)![0]).toEqual({ ...c, status: "planned" });
+    expect(remapSubtasksToCycle(undefined, review)).toBeUndefined();
+    const empty: ReturnType<typeof sub>[] = [];
+    expect(remapSubtasksToCycle(empty, review)).toBe(empty);
   });
 });

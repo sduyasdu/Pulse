@@ -149,4 +149,21 @@ describe("collapsed cycles in a saved view", () => {
     const kept = pruneViews({ p1: base, p2: { ...base, collapsedCycles: ["x"] } });
     expect(Object.keys(kept).sort()).toEqual(["p1", "p2"]);
   });
+
+  describe("timeScale", () => {
+    it("still loads views saved without it", () => {
+      expect(isValidView(view())).toBe(true);
+      expect(loadPulseView("never")).toBeNull();
+    });
+    it("round-trips", () => {
+      savePulseView("p1", { offsetX: 0, scrollTop: 0, density: "day", viewZoom: 1, timeScale: 2 });
+      expect(loadPulseView("p1")?.timeScale).toBe(2);
+    });
+    it("rejects out-of-range or non-numeric values", () => {
+      expect(isValidView(view({ timeScale: 0 }))).toBe(false);
+      expect(isValidView(view({ timeScale: 100 }))).toBe(false);
+      expect(isValidView(view({ timeScale: NaN }))).toBe(false);
+      expect(isValidView(view({ timeScale: "2" as unknown as number }))).toBe(false);
+    });
+  });
 });

@@ -1,6 +1,6 @@
-import { collection, deleteDoc, doc, getDocs, onSnapshot, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import type { Feature } from "@/types";
+import type { Feature, Subtask } from "@/types";
 import { stripUndefined } from "./patch";
 
 export function newFeatureId(pulseId: string): string {
@@ -49,6 +49,25 @@ export async function createFeature(pulseId: string, feature: Feature): Promise<
  * maps, not subcollections — the prototype's shape, kept as-is). */
 export async function updateFeature(pulseId: string, featureId: string, patch: Partial<Feature>): Promise<void> {
   await updateDoc(doc(db, "pulses", pulseId, "features", featureId), stripUndefined(patch));
+}
+
+/** A subtask moving between two tasks: both `children` arrays in ONE batch
+ * (Subtask-Move-Spec SM10). The rules judge each doc, and a refusal on either
+ * fails the commit whole — so the subtask is never in both tasks, and never in
+ * neither. Two updateFeature calls would make that a coin toss, and for a Task
+ * Lead who leads only one side, a certainty. Not a transaction: those need the
+ * server, and a batch queues offline like every other write here. */
+export async function moveSubtaskBetween(
+  pulseId: string,
+  fromId: string,
+  fromChildren: Subtask[],
+  toId: string,
+  toChildren: Subtask[],
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "pulses", pulseId, "features", fromId), stripUndefined({ children: fromChildren }));
+  batch.update(doc(db, "pulses", pulseId, "features", toId), stripUndefined({ children: toChildren }));
+  await batch.commit();
 }
 
 export async function deleteFeature(pulseId: string, featureId: string): Promise<void> {

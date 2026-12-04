@@ -177,3 +177,83 @@ The real app is multi-tenant and multi-user, modeled on the same shape Trello us
    notice returns. This one keys on the **Beats**. A plan limit changes when you
    upgrade; this number moves with every drag, so keying on it would resurface
    the warning mid-edit — the opposite of dismissing it.
+
+3. **PR3 — Epics are created on a phone from an Epics tab, not from a menu on
+   the task "+".** *(2026-11-29.)* The mobile view gains a fourth bottom tab,
+   Epics, between Tasks and Team (`MobilePulseView.tsx:51`), which renders the
+   desktop `EpicsTab` unchanged in behaviour. The floating "+" adds an epic on
+   that tab and a task on Tasks (`MobilePulseView.tsx:218`); it stays editor-only,
+   so an archived Beat or a Scoped Editor gets no create control — the same
+   gate as desktop and as `firestore.rules` (`canWriteContent`, OW7).
+
+   The deciding fact: **the mobile task list cannot show an empty epic.** It
+   groups tasks by epic and drops groups with no tasks, and says "no tasks yet"
+   when there are none at all (`MobileTaskList.tsx`). A new epic has no tasks,
+   so created from the Tasks tab it would vanish the moment it was made — the
+   same "nothing happened" failure the desktop fallback in `PulsePage.tsx`
+   already guards against. Creating an epic is also two steps (make it, then
+   name it), and the second step needs a surface that lists epics. The Epics tab
+   is that surface, and on desktop it already does both, plus colour, owners,
+   cycle, delete and "add a task to this epic".
+
+   A new epic goes below the existing bands, spanning from today at the default
+   zoom (`MobilePulseView.tsx:105`), because a phone has no viewport to centre
+   it on; the canvas will show it in a sensible place when the Beat is next
+   opened on a desktop.
+
+   *Rejected: a "Task / Epic" chooser on the existing "+".* One fewer tab, but
+   the created epic lands nowhere visible, and naming it would need a new
+   mobile-only form duplicating `EpicsTab`. *Rejected: also showing empty epics
+   in the task list.* It fixes visibility but not naming, and a list of task
+   rows interleaved with empty headings reads as a broken list.
+
+   Under a coarse pointer `EpicsTab` gets touch-sized targets and 16px inputs
+   (iOS zooms the page on focus into anything smaller); a fine pointer keeps
+   the dense desktop sizing.
+
+4. **PR4 — On a phone, the Epics tab's filter narrows the Tasks tab.**
+   *(2026-11-29.)* Desktop's epic filter drives the canvas, which a phone does
+   not have, so left alone the filter buttons on mobile would toggle state that
+   changes nothing visible. It now narrows the mobile task list and board, and
+   while it is on a chip in the Tasks toolbar shows how many epics are selected
+   and clears them on tap (`MobilePulseView.tsx:166`).
+
+   The chip is the half that matters: without it, a filter set on one tab hides
+   tasks on another with no indication why. *Rejected: hiding the filter
+   buttons on mobile.* That needs a mobile-only branch in `EpicsTab` and removes
+   the one way to see a single epic's tasks on a phone.
+
+5. **PR5 — A new epic's name field focuses when the epic becomes selected, not
+   when its row mounts.** *(2026-11-29.)* Applies to desktop as well. The
+   effect that focuses and selects "New epic" was mount-only, on the assumption
+   that the row first mounts already selected. It does not: Firestore's local
+   snapshot adds the row immediately, but `addEpic`'s `setDoc` resolves only on
+   server acknowledgement, so the selection arrives after the row exists and the
+   name was never focused. The effect now runs on `autoFocus` turning true
+   (`EpicsTab.tsx:72`); `autoFocus` is "selected and still the default name"
+   (`EpicsTab.tsx:277`), so it only turns on from the user's own action.
+
+   *Rejected: awaiting the snapshot inside `addEpic`, or selecting before the
+   write.* The first couples the store to subscription timing; the second
+   selects an id that may fail to write. `MobilePulseView.test.tsx` covers the
+   snapshot-first ordering and fails on the mount-only version.
+
+6. **PR6 — Links in a note open from a bar shown while the caret is on one.**
+   *(2026-11-29.)* Inside a `contentEditable`, clicking a link only places the
+   caret. ⌘/Ctrl-click already opened it, but nothing on screen said so and a
+   phone has no modifier key, so a link added to an editable note could not be
+   followed there at all. When the caret is inside a link — by click, tap or
+   arrow keys — `RichTextEditor` shows a bar under the toolbar with the URL as a
+   real `target="_blank" rel="noopener noreferrer"` anchor and an edit button
+   (`RichTextEditor.tsx:237`). Its controls suppress `mousedown` so the editor
+   keeps focus and the bar is not torn down before the click lands
+   (`RichTextEditor.tsx:246`). Links in notes also get the hand cursor
+   (`index.css:256`). Read-only notes keep opening a link on plain click.
+
+   This is the one editor for every notes field (task and subtask notes), so
+   any notes field added later inherits it.
+
+   *Rejected: making a plain click open the link while editing.* Then there is
+   no way to put the caret inside a link to edit its text — the reason editors
+   (Docs, Notion) show a link bubble instead. *Rejected: a hover tooltip.* Hover
+   does not exist on touch, which is where the problem was worst.

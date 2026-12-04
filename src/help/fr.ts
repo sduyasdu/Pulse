@@ -22,7 +22,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Déplacer une tâche", text: "Faites glisser depuis le milieu. Déposez-la sur la bande d'un autre epic pour l'y déplacer." },
         { term: "Changer les dates", text: "Faites glisser le bord gauche ou droit." },
-        { term: "Ouvrir une tâche", text: "Cliquez dessus, puis utilisez l'onglet Détails à droite." },
+        { term: "Ouvrir une tâche", text: "Cliquez dessus, ou cherchez-la dans l'onglet Tâches à droite." },
         { term: "Ajouter une tâche", text: "Double-cliquez sur le canevas vide, ou + Tâche dans la barre d'outils." },
       ],
     },
@@ -52,7 +52,7 @@ export const help: HelpDoc = {
       bullets: [
         { term: "Déplacement", text: "Faites glisser le canevas vide pour parcourir le temps ou monter et descendre." },
         { term: "Zoom d'affichage", text: "⌘/Ctrl + molette, ou les boutons +/−. Met tout à l'échelle." },
-        { term: "Largeur du jour", text: "Étire ou comprime l'axe du temps sans redimensionner les blocs." },
+        { term: "Largeur du jour", text: "Étire ou comprime l'axe du temps sans redimensionner les blocs. Le bouton de largeur de la frise dans la barre fait la même chose, et pincer sur la règle des dates étire aussi le temps." },
         { term: "Jour / semaine / mois", text: "Change la densité d'affichage du temps et ce que montre la règle." },
         { term: "ajuster", text: "Dézoome jusqu'à ce que toute la feuille de route tienne à l'écran." },
         { term: "compacter", text: "Réorganise les epics pour que des tâches qui ne se chevauchent pas partagent une ligne." },
@@ -67,10 +67,11 @@ export const help: HelpDoc = {
       keywords: ["affecter", "ressource", "equipe", "qui", "allocation", "utilisation", "surcharge", "occupe"],
       bullets: [
         { term: "Affecter", text: "Faites glisser une pastille depuis Équipe sur une tâche — c'est 100 % de son temps par défaut." },
-        { term: "% d'allocation", text: "Par personne et par tâche, dans l'onglet Détails. 50 % correspond à une demi-journée." },
+        { term: "% d'allocation", text: "Par personne et par tâche, dans l'onglet Tâches. 50 % correspond à une demi-journée." },
         { term: "Capacité", text: "La limite d'occupation d'une personne, définie dans l'onglet Capacité. Au-delà, l'affichage passe au rouge." },
         { term: "Panneau d'affectation", text: "Le panneau du bas : une ligne par personne, alignée dans le temps avec le canevas." },
-        { term: "★ référent", text: "Indique qui pilote une tâche. Un Référent de tâche peut modifier les tâches qu'il pilote." },
+        { term: "★ référent", text: "Indique qui pilote une tâche. Un Scoped Editor peut modifier les tâches qu'il pilote." },
+        { term: "Co-responsables", text: "Les personnes qui partagent une tâche ou un epic. Un epic a aussi un Responsable. Un Scoped Editor peut modifier ce qu'il co-gère — pour un epic, toutes ses tâches. Être nommé ne donne rien que son rôle ne donne pas." },
       ],
     },
     {
@@ -98,7 +99,7 @@ export const help: HelpDoc = {
         "La dépense d'IA est enregistrée par tâche ; le coût des personnes se déduit des affectations et des taux horaires.",
       keywords: ["argent", "budget", "prix", "salaire", "paie", "taux", "horaire", "tokens", "ia", "depense", "heures", "usd", "dollars"],
       bullets: [
-        { term: "Coûts d'IA", text: "À saisir sur une tâche dans l'onglet Détails : tokens et montant dépensé." },
+        { term: "Coûts d'IA", text: "À saisir sur une tâche dans l'onglet Tâches : tokens et montant dépensé." },
         { term: "Coût unitaire", text: "Calculé à partir de ce que vous avez saisi, pas d'un tarif catalogue — c'est donc votre coût réel." },
         { term: "Coûts des personnes", text: "Heures × coût horaire, les heures venant de l'affectation et de la durée de la tâche." },
         { term: "Taux horaires", text: "Définis dans l'onglet Capacité. Visibles uniquement par les administrateurs du Beat, comme les coûts qui en découlent." },
@@ -131,7 +132,7 @@ export const help: HelpDoc = {
         { term: "Propriétaire / Éditeur", text: "Le propriétaire gère les personnes et les réglages ; l'éditeur modifie tout le reste." },
         { term: "Lecteur complet", text: "Lit tout le Beat et peut commenter, mais ne peut rien modifier." },
         { term: "Lecteur de son périmètre", text: "Ne voit que les tâches auxquelles sa propre ressource est affectée." },
-        { term: "Référent de tâche", text: "Modifie uniquement les tâches qu'il pilote et lit le reste." },
+        { term: "Scoped Editor", text: "Modifie les tâches qu'il dirige ou co-gère, et tout ce qui se trouve dans les epics dont il est responsable ou co-responsable. Lit le reste." },
         { term: "Commentaires", text: "Sur n'importe quelle tâche, avec @ pour mentionner une personne ou lier une tâche." },
         { term: "Activité", text: "Un journal durable de qui a changé quoi, et quand." },
         { term: "Masquer", text: "Retire un Beat de votre propre tableau de bord. Personne d'autre ne le remarque et rien d'autre ne change." },

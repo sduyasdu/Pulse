@@ -288,7 +288,7 @@ export function CostPanel({
               const nextDay = secondaryTicks[i + 1]?.day ?? tick.day + (density === "day" ? 1 : density === "week" ? 7 : 30);
               return (
                 <div key={tick.day} style={{ position: "absolute", left: xForDay(tick.day), width: (nextDay - tick.day) * dayWidth, top: 0, bottom: 0, borderLeft: "1px solid #DDE2EA", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                  <span className="mono" style={{ fontSize: 9, color: "#78859A", transform: `scaleX(${1 / viewZoom})` }}>{tick.label}</span>
+                  {(nextDay - tick.day) * dayWidth * viewZoom >= tick.label.length * 6.5 + 6 && <span className="mono" style={{ fontSize: 9, color: "#78859A", transform: `scaleX(${1 / viewZoom})` }}>{tick.label}</span>}
                 </div>
               );
             })}

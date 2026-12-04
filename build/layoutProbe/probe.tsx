@@ -42,6 +42,10 @@ import { useT } from "@/i18n";
 import { ensureDict } from "@/i18n/dictionaries";
 import { SUPPORTED_LANGS, type Lang } from "@/i18n/langs";
 import type { MyPulseIndexEntry } from "@/types";
+import { DetailsTab } from "@/components/leftPanel/DetailsTab";
+import { SubtaskDragGhost } from "@/components/shared/subtaskDrag";
+import { StoreToasts } from "@/components/shared/StoreToasts";
+import { planSubtaskMove } from "@/domain/subtaskMove";
 import "@/index.css";
 
 const noop = () => {};
@@ -74,8 +78,8 @@ function ToolbarScene({ pulseName }: { pulseName: string }) {
       onInvite={noop}
       commentsOpen={false}
       onToggleComments={noop}
-      presence={<div style={{ width: 84, height: 28 }} />}
-      notifications={<div style={{ width: 32, height: 32 }} />}
+      presence={<div style={{ width: 72, height: 24 }} />}
+      notifications={<div style={{ width: 26, height: 26 }} />}
       viewMode="canvas"
       setViewMode={noop}
       viewZoom={1}
@@ -611,7 +615,98 @@ function RevealScene() {
   );
 }
 
-const SCENES = { reveal: RevealScene, kanban: KanbanScene, kanbanCollapsed: KanbanScene, toolbar: ToolbarScene, toolbarFilter: ToolbarScene, dashboard: DashboardScene, login: LoginScene, team: TeamScene, bell: BellScene, cycleBoard: CycleBoardScene, stickyLabel: StickyLabelScene };
+/**
+ * Subtask moves (Subtask-Move-Spec §3–4): the REAL Details panel beside the
+ * REAL canvas, because the thing to prove is a drag that starts in one tree
+ * and lands in the other, through canvas zoom. jsdom has no layout and no
+ * `elementsFromPoint`, so none of that is testable below this level.
+ *
+ * Persistence is faked and ONLY persistence: `moveSubtask` runs the real
+ * `planSubtaskMove` and applies its result locally, since Firestore is stubbed
+ * and the real action waits for a snapshot that will never come. Every call is
+ * logged to `window.__moves` so the driver can tell "nothing happened" from
+ * "the drop resolved to a no-op".
+ */
+function SubtaskMoveScene() {
+  const seeded = useRef(false);
+  const [zoom, setZoom] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>("A");
+  if (!seeded.current) {
+    seeded.current = true;
+    const st = (id: string, title: string) => ({ id, title, status: "planned", resources: [] });
+    const task = (id: string, y: number, x: number, children: ReturnType<typeof st>[], extra: Record<string, unknown> = {}) =>
+      ({ id, title: `Task ${id}`, status: "planned", x, duration: 10, y, work: 2, resources: [], ai: false, epicId: "e1", children, ...extra }) as unknown as Feature;
+    // Near day 0: the canvas opens at offsetX 0, which is the epoch.
+    const t0 = 2;
+    usePulseStore.setState({
+      pulse: { id: "p1", name: "Q3", workspaceId: "w1" } as never,
+      pulseId: "p1",
+      epics: [{ id: "e1", name: "Launch", color: "#8B5CF6", y0: 0, y1: 520 } as Epic],
+      features: [
+        task("A", 20, t0, [st("a1", "Write brief"), st("a2", "Draft copy"), st("a3", "Review copy")]),
+        task("B", 20, t0 + 12, [st("b1", "Pick fonts"), st("b2", "Hero image for the landing page, approved by legal")]),
+        task("C", 200, t0, [st("c1", "Set up DNS")], { collapsed: true }),
+        task("D", 200, t0 + 12, [st("d1", "Old item")], { status: "done" }),
+      ],
+      resources: [], members: [], rates: [],
+      moveSubtask: async (fromId: string, subtaskId: string, toId: string, toIndex: number) => {
+        const w = window as unknown as { __moves: unknown[] };
+        (w.__moves ??= []).push({ fromId, subtaskId, toId, toIndex });
+        const { features } = usePulseStore.getState();
+        const from = features.find((f) => f.id === fromId)!;
+        const to = features.find((f) => f.id === toId)!;
+        const plan = planSubtaskMove(from, to, subtaskId, toIndex, null);
+        if (!plan) return false;
+        usePulseStore.setState((cur) => ({
+          features: cur.features.map((f) =>
+            plan.kind === "reorder"
+              ? f.id === fromId ? { ...f, children: plan.children } : f
+              : f.id === fromId ? { ...f, children: plan.fromChildren } : f.id === toId ? { ...f, children: plan.toChildren } : f),
+        }));
+        return true;
+      },
+    } as never);
+  }
+  useEffect(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__setZoom = setZoom;
+    w.__select = setSelectedId;
+    w.__children = () => Object.fromEntries(usePulseStore.getState().features.map((f) => [f.id, (f.children || []).map((c) => c.id)]));
+    w.__x = (id: string) => usePulseStore.getState().features.find((f) => f.id === id)?.x;
+  }, []);
+  const features = usePulseStore((s) => s.features);
+  const selected = features.find((f) => f.id === selectedId) ?? features[0];
+  const [offsetX, setOffsetX] = useState(0);
+  const canEditFeature = (f: Feature) => f.status !== "done";
+  return (
+    <div style={{ display: "flex", height: "100vh", background: "#F4F2EC" }}>
+      <div data-probe="panel" style={{ width: 340, flexShrink: 0, overflowY: "auto", background: "#FFFFFF", borderRight: "1px solid #E2DFD9" }}>
+        <DetailsTab feature={selected} canEdit canEditTarget={canEditFeature} hideComments onClose={noop} onDuplicate={noop} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0, display: "flex" }}>
+        <CanvasView
+          graph={{ stepPx: 24, workPerStep: 1 }}
+          density="week" scale={1}
+          viewZoom={zoom} setViewZoom={setZoom}
+          offsetX={offsetX} setOffsetX={setOffsetX}
+          epicsShrunk={false} showDelays={false}
+          selectedId={selectedId} onSelect={setSelectedId}
+          filterResource={null} featureQuery=""
+          featureStatusFilter={new Set()}
+          epicFilter={new Set()} cycleFilter={new Set()} defaultCycleId="default"
+          compactFilter={false}
+          myResourceIds={null}
+          referenceDay={todayIndex()}
+          canEdit canEditFeature={canEditFeature}
+        />
+      </div>
+      <SubtaskDragGhost />
+      <StoreToasts />
+    </div>
+  );
+}
+
+const SCENES = { subtaskMove: SubtaskMoveScene, reveal: RevealScene, kanban: KanbanScene, kanbanCollapsed: KanbanScene, toolbar: ToolbarScene, toolbarFilter: ToolbarScene, dashboard: DashboardScene, login: LoginScene, team: TeamScene, bell: BellScene, cycleBoard: CycleBoardScene, stickyLabel: StickyLabelScene };
 export type SceneName = keyof typeof SCENES;
 
 interface Measurement {

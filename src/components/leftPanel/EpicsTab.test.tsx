@@ -22,12 +22,14 @@ const epic = (id: string, over: Partial<Epic> = {}): Epic =>
 
 vi.mock("@/stores/pulseStore", async () => {
   const actual = await vi.importActual<typeof import("@/stores/pulseStore")>("@/stores/pulseStore");
-  const state = () => ({ epics, features, pulse: null, patchEpic: vi.fn(), removeEpic: vi.fn() });
+  const state = () => ({ epics, features, resources: [], pulse: null, patchEpic: vi.fn(), removeEpic: vi.fn() });
   const usePulseStore = (sel: (s: ReturnType<typeof state>) => unknown) => sel(state());
   return { ...actual, usePulseStore };
 });
 
 vi.mock("@/stores/confirmStore", () => ({ confirmAt: () => Promise.resolve(false) }));
+// jsdom has no matchMedia; the fine-pointer (desktop) branch is the one under test.
+vi.mock("@/hooks/useIsMobile", () => ({ useCoarsePointer: () => false }));
 
 const { EpicsTab } = await import("./EpicsTab");
 

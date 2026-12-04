@@ -15,14 +15,15 @@ import { overLimitCount } from "@/domain/assignments";
 import { BASE_DAY_WIDTH, DENSITY_DAY_PX, cycleOfTask, type Density } from "@/domain/constants";
 import { isWeekend as isWeekendDay, todayIndex } from "@/domain/dateUtils";
 import { useJustAdded, filterSignatureOf } from "@/hooks/useJustAdded";
+import { useToday } from "@/hooks/useToday";
 import { statusFilterOptions } from "@/domain/statusFilterOptions";
 import { loadPulseView, savePulseView } from "@/domain/pulseView";
-import { roleMeta, capsOf } from "@/domain/permissions";
+import { roleMeta, capsOf, canEditTaskFor, canEditEpicFor, canCreateInEpicFor, canChangeTaskOwnershipFor, canMoveTaskToEpicFor } from "@/domain/permissions";
 import { effectiveEditScope, pulseLock } from "@/domain/pulseLock";
 import { useT } from "@/i18n";
-import type { Feature } from "@/types";
+import type { Epic, Feature } from "@/types";
 import { ArchivedBanner } from "@/components/shared/ArchivedBanner";
-import { Toolbar } from "@/components/canvas/Toolbar";
+import { Toolbar, ICON_BTN } from "@/components/canvas/Toolbar";
 import { CanvasView, todayMarginFor, type CanvasViewHandle } from "@/components/canvas/CanvasView";
 import { KanbanView } from "@/components/kanban/KanbanView";
 import { PresenceBar } from "@/components/presence/PresenceBar";
@@ -36,10 +37,13 @@ import { COSTS_ENABLED } from "@/domain/flags";
 import { HelpDrawer } from "@/components/help/HelpDrawer";
 import { TeamTab } from "@/components/leftPanel/TeamTab";
 import { EpicsTab } from "@/components/leftPanel/EpicsTab";
-import { DetailsTab } from "@/components/leftPanel/DetailsTab";
+import { DetailsTab, type TaskAccess } from "@/components/leftPanel/DetailsTab";
+import { TasksTab } from "@/components/leftPanel/TasksTab";
+import { StoreToasts } from "@/components/shared/StoreToasts";
+import { SubtaskDragGhost } from "@/components/shared/subtaskDrag";
 import { ActivityTab } from "@/components/leftPanel/ActivityTab";
 
-type RightTab = "epics" | "details" | "team" | "activity";
+type RightTab = "tasks" | "epics" | "team" | "activity";
 
 export function PulsePage() {
   const { pulseId } = useParams<{ pulseId: string }>();
@@ -62,6 +66,7 @@ export function PulsePage() {
   const renamePulse = usePulseStore((s) => s.renamePulse);
   const setGraphConfig = usePulseStore((s) => s.setGraphConfig);
   const addEpic = usePulseStore((s) => s.addEpic);
+  const addFeature = usePulseStore((s) => s.addFeature);
   const patchEpic = usePulseStore((s) => s.patchEpic);
   const patchFeature = usePulseStore((s) => s.patchFeature);
   const duplicateFeature = usePulseStore((s) => s.duplicateFeature);
@@ -89,12 +94,8 @@ export function PulsePage() {
   const undo = useUndoStore((s) => s.undo);
   const redo = useUndoStore((s) => s.redo);
   const resetUndo = useUndoStore((s) => s.reset);
-  const clearToast = useUndoStore((s) => s.clearToast);
   const canUndo = useUndoStore((s) => s.past.length > 0);
   const canRedo = useUndoStore((s) => s.future.length > 0);
-  const toast = useUndoStore((s) => s.toast);
-  const writeError = usePulseStore((s) => s.writeError);
-  const clearWriteError = usePulseStore((s) => s.clearWriteError);
 
   useEffect(() => {
     if (!pulseId) return;
@@ -108,20 +109,12 @@ export function PulsePage() {
     return () => resetUndo(null);
   }, [pulseId, resetUndo]);
 
-  // A failed write is dismissed by hand, not on a timer: it is the only sign
-  // the change did not happen, and it must outlast a glance away.
-  // Auto-dismiss the undo/redo toast.
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => clearToast(), 2200);
-    return () => clearTimeout(t);
-  }, [toast, clearToast]);
-
   const uid = firebaseUser?.uid;
   const myRole = uid ? roleOf(uid) : null;
   // Capability-based editing: `canEdit` is Pulse-wide edit (editScope 'all' =
-  // owner/editor). A Task Lead (editScope 'lead') can't add/config, but can edit
-  // the tasks they lead — `canEditFeature` gates those per-feature.
+  // owner/editor). A Scoped Editor (editScope 'lead') can't add/config, but can
+  // edit what they lead, own or co-own (Ownership-Spec §3) — `canEditFeature`,
+  // `canEditEpic` and friends gate those per item, mirroring the rules.
   const myMember = uid ? members.find((m) => m.uid === uid) : undefined;
   // An archived Pulse is read-only for everyone, owners included. Folding that
   // in HERE — the one place edit rights are derived — freezes every disabled
@@ -166,8 +159,18 @@ export function PulsePage() {
   );
 
   const canEditFeature = useCallback(
-    (f: Feature | null | undefined) => !!f && (editScope === "all" || (editScope === "lead" && !!uid && (f.leadUid ?? null) === uid)),
-    [editScope, uid],
+    (f: Feature | null | undefined) => canEditTaskFor(editScope, f, epics, uid),
+    [editScope, epics, uid],
+  );
+  const canEditEpic = useCallback((e: Epic | null | undefined) => canEditEpicFor(editScope, e, uid), [editScope, uid]);
+  const canCreateInEpic = useCallback((epicId: string | null | undefined) => canCreateInEpicFor(editScope, epicId, epics, uid), [editScope, epics, uid]);
+  const taskAccess = useCallback(
+    (f: Feature): TaskAccess => ({
+      changeOwnership: canChangeTaskOwnershipFor(editScope, f, epics, uid),
+      createDelete: canCreateInEpicFor(editScope, f.epicId, epics, uid),
+      moveToEpic: (epicId) => canMoveTaskToEpicFor(editScope, f, epicId, epics, uid),
+    }),
+    [editScope, epics, uid],
   );
 
   // "My Pulse": the resource(s) linked to my account, and the active filter to
@@ -280,17 +283,25 @@ export function PulsePage() {
   const [offsetX, setOffsetX] = useState(() =>
     todayMarginFor(typeof window === "undefined" ? 0 : Math.max(0, window.innerWidth - 320)) -
     BASE_DAY_WIDTH * DENSITY_DAY_PX.week * todayIndex());
-  // Day-scale is fixed now that the toolbar's separate scale control is gone;
-  // zoom is handled by viewZoom. Kept as a value so the canvas keeps working.
-  const scale = 1;
+  // Horizontal time scale (multiplies dayWidth), separate from the whole-canvas
+  // viewZoom. Changes are anchored in CanvasView, so they must NOT re-centre.
+  const [timeScale, setTimeScale] = useState(1);
   const [viewZoom, setViewZoom] = useState(1);
   const [viewMode, setViewMode] = useState<"canvas" | "board">("canvas");
   // The selectable reference date the canvas marker line sits on (defaults to
   // today); picking a date moves the line and centers the view on it.
+  const today = useToday();
   const [referenceDay, setReferenceDay] = useState(() => todayIndex());
+  // When "today" rolls over (tab left open overnight), a marker that was on the
+  // old today follows to the new one. A date the user picked is left alone.
+  const prevTodayRef = useRef(today);
+  useEffect(() => {
+    if (referenceDay === prevTodayRef.current && referenceDay !== today) setReferenceDay(today);
+    prevTodayRef.current = today;
+  }, [today, referenceDay]);
   const [density, setDensity] = useState<Density>("week");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [rightTab, setRightTab] = useState<RightTab>("team");
+  const [rightTab, setRightTab] = useState<RightTab>("tasks");
   // Which epic the Epics tab highlights. Set when one is created, so the
   // tab opens on it rather than leaving the reader to find it in the list.
   const [selectedEpicId, setSelectedEpicId] = useState<string | null>(null);
@@ -345,6 +356,18 @@ export function PulsePage() {
     canvasRef.current = node;
     setCanvasReady(!!node);
   }, []);
+  // "Show on canvas" from the task form. From Kanban the canvas isn't mounted,
+  // so park the id and let the effect fire once the canvas is there.
+  const [pendingLocate, setPendingLocate] = useState<string | null>(null);
+  const handleLocate = useCallback((id: string) => {
+    setViewMode("canvas");
+    setPendingLocate(id);
+  }, []);
+  useEffect(() => {
+    if (!pendingLocate || viewMode !== "canvas" || !canvasReady) return;
+    canvasRef.current?.centerOnFeature(pendingLocate);
+    setPendingLocate(null);
+  }, [pendingLocate, viewMode, canvasReady]);
   const onReferenceDayChange = useCallback((day: number) => {
     setReferenceDay(day);
     canvasRef.current?.centerOnDay(day);
@@ -377,8 +400,9 @@ export function PulsePage() {
   // first (see CanvasView's ResizeObserver) — the useState initializer
   // above already gets us close, this just refines it precisely.
   //
-  // Also re-centers whenever density or scale changes: dayWidth is
-  // `BASE_DAY_WIDTH * scale * DENSITY_DAY_PX[density]`, and offsetX is a
+  // Also re-centers whenever density changes (not timeScale, which is
+  // anchored at the zoom point): dayWidth is
+  // `BASE_DAY_WIDTH * timeScale * DENSITY_DAY_PX[density]`, and offsetX is a
   // fixed *pixel* offset, not a day offset — switching density alone can
   // change dayWidth by ~7x (day vs. month), which shifts where "today"
   // lands on screen by thousands of pixels without this, easily pushing
@@ -387,7 +411,7 @@ export function PulsePage() {
   // Unless a saved view says otherwise (below): coming back to where you left
   // off is the whole point of remembering it, and centring on today would
   // undo it a frame later.
-  const restored = useRef<{ pulseId: string; density: Density; scale: number } | null>(null);
+  const restored = useRef<{ pulseId: string; density: Density } | null>(null);
 
   // Restore first, so the flag is set before the centring effect below reads
   // it — effects run in declaration order.
@@ -408,22 +432,23 @@ export function PulsePage() {
     // here re-fires the centring effect: it has to recognise "this is still the
     // view I restored" and skip, while a density the *user* changes later no
     // longer matches and re-centres as it always did.
-    restored.current = { pulseId, density: saved.density, scale };
+    restored.current = { pulseId, density: saved.density };
     setDensity(saved.density);
     setViewZoom(saved.viewZoom);
+    setTimeScale(saved.timeScale ?? 1);
     setOffsetX(saved.offsetX);
     setCollapsedCycles(new Set(saved.collapsedCycles ?? []));
     const raf = requestAnimationFrame(() => canvasRef.current?.restoreScrollTop(saved.scrollTop));
     return () => cancelAnimationFrame(raf);
-  }, [pulseId, canvasReady, scale]);
+  }, [pulseId, canvasReady]);
 
   useEffect(() => {
     const r = restored.current;
-    if (r && r.pulseId === pulseId && r.density === density && r.scale === scale) return;
+    if (r && r.pulseId === pulseId && r.density === density) return;
     if (!canvasReady) return;
     const raf = requestAnimationFrame(() => canvasRef.current?.centerOnToday());
     return () => cancelAnimationFrame(raf);
-  }, [pulseId, density, scale, canvasReady]);
+  }, [pulseId, density, canvasReady]);
 
   // Persist the viewport. Debounced because panning fires continuously, and
   // repeated on unmount because the last 400ms of movement — which includes
@@ -434,8 +459,8 @@ export function PulsePage() {
   // one, and making it one would re-render the canvas on every wheel event.
   // The cost is that a purely vertical scroll is only saved on the way out,
   // which is exactly when it was asked to be.
-  const viewRef = useRef({ offsetX, viewZoom, density, collapsedCycles: [] as string[] });
-  viewRef.current = { offsetX, viewZoom, density, collapsedCycles: [...collapsedCycles] };
+  const viewRef = useRef({ offsetX, viewZoom, timeScale, density, collapsedCycles: [] as string[] });
+  viewRef.current = { offsetX, viewZoom, timeScale, density, collapsedCycles: [...collapsedCycles] };
 
   const writeView = useCallback(() => {
     if (!pulseId) return;
@@ -450,23 +475,19 @@ export function PulsePage() {
     // `collapsedCycles` is in here too. Without it a collapse is only written
     // on the way out, so collapsing a cycle and then closing the tab — rather
     // than navigating away, which is what runs the unmount cleanup — loses it.
-  }, [writeView, offsetX, viewZoom, density, collapsedCycles]);
+  }, [writeView, offsetX, viewZoom, timeScale, density, collapsedCycles]);
 
   // And once on the way out, keyed on pulseId alone so its cleanup runs only
   // when the Pulse is actually being left. This is the write that catches the
   // last 400ms of movement, and the only one that catches a vertical scroll.
   useEffect(() => () => writeView(), [writeView]);
 
-  useEffect(() => {
-    if (!selectedId) setRightTab((t) => (t === "details" ? "team" : t));
-  }, [selectedId]);
-
   const selectedFeature = features.find((f) => f.id === selectedId) ?? null;
   const graph = graphConfigOf(pulse);
 
   const handleSelect = useCallback((id: string | null) => {
     setSelectedId(id);
-    if (id) setRightTab("details");
+    if (id) setRightTab("tasks");
   }, []);
 
   const weekends = useMemo(() => {
@@ -518,6 +539,21 @@ export function PulsePage() {
       canvasRef.current?.centerOnDay(today);
     }
   };
+  /** Add a task straight into an epic — the Epics tab's per-row button, and the
+   * only way a Scoped Editor creates work (Ownership-Spec §5, OW4). Falls back
+   * to the store when the canvas isn't mounted (board view), like handleAddEpic. */
+  const handleAddTaskToEpic = async (epicId: string) => {
+    const ep = epics.find((e) => e.id === epicId);
+    if (!ep) return;
+    const baseY = ep.y0 + 12;
+    const id =
+      (await canvasRef.current?.addTaskAtCenter({ epicId, baseY })) ??
+      (await addFeature({ x: todayIndex(), y: baseY, duration: 8, work: 1, status: "planned", resources: [], epicId }));
+    if (!id) return;
+    markAdded(id);
+    handleSelect(id);
+    setRightTab("tasks");
+  };
   const handleAddEpic = async () => {
     // The canvas places the epic where the reader is looking, so prefer it. But
     // the Epics tab is reachable from the BOARD too, where the canvas is
@@ -531,7 +567,7 @@ export function PulsePage() {
         // viewport to centre on, and stacking a new epic over an old one is
         // indistinguishable from nothing having happened.
         Math.max(10, ...epics.map((e) => e.y1 + 24)),
-        newEpicSpan(referenceDay, BASE_DAY_WIDTH * DENSITY_DAY_PX[density]),
+        newEpicSpan(referenceDay, BASE_DAY_WIDTH * timeScale * DENSITY_DAY_PX[density]),
       ));
     if (!id) return;
     markEpicAdded(id);
@@ -611,7 +647,7 @@ export function PulsePage() {
   // connection worth knowing about.
   if (isMobile) {
     return (
-      <MobilePulseView pulse={pulse} canEdit={canEdit} canEditFeature={canEditFeature} myRole={myRole} uid={uid!} onUnarchive={() => void handleUnarchive()} />
+      <MobilePulseView pulse={pulse} canEdit={canEdit} canEditFeature={canEditFeature} taskAccess={taskAccess} canEditEpic={canEditEpic} canCreateInEpic={canCreateInEpic} myRole={myRole} uid={uid!} onUnarchive={() => void handleUnarchive()} />
     );
   }
 
@@ -624,8 +660,8 @@ export function PulsePage() {
         onInvite={() => setShowInvite(true)}
         commentsOpen={commentsOpen}
         onToggleComments={() => { setCommentsOpen((v) => !v); if (!commentsOpen) setHelpOpen(false); }}
-        presence={<PresenceBar pulseId={pulseId} uid={uid} email={firebaseUser?.email ?? ""} dark size={28} />}
-        notifications={<NotificationsBell pulseId={pulseId} uid={uid} onOpenTask={handleSelect} dark size={32} alert={overLimitAlert} />}
+        presence={<PresenceBar pulseId={pulseId} uid={uid} email={firebaseUser?.email ?? ""} dark size={24} growLeft />}
+        notifications={<NotificationsBell pulseId={pulseId} uid={uid} onOpenTask={handleSelect} dark size={ICON_BTN} alert={overLimitAlert} />}
         viewMode={viewMode}
         setViewMode={setViewMode}
         viewZoom={viewZoom}
@@ -633,6 +669,10 @@ export function PulsePage() {
         onZoomOut={() => canvasRef.current?.zoomStep(-0.15)}
         density={density}
         setDensity={setDensity}
+        timeScale={timeScale}
+        onTimeScaleIn={() => canvasRef.current?.timeScaleStep(1)}
+        onTimeScaleOut={() => canvasRef.current?.timeScaleStep(-1)}
+        onTimeScaleReset={() => canvasRef.current?.resetTimeScale()}
         onResetView={() => canvasRef.current?.resetView()}
         onFitRoadmap={() => canvasRef.current?.fitRoadmap()}
         referenceDay={referenceDay}
@@ -689,7 +729,7 @@ export function PulsePage() {
               <button onClick={toggleSidebar} title={t("panel.collapsePanel")} className="no-press" style={{ color: "#64748B", padding: "0 8px", flexShrink: 0, display: "flex", alignItems: "center" }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
               </button>
-              {(["epics", "details", "team", "activity"] as RightTab[]).map((tab) => (
+              {(["tasks", "epics", "team", "activity"] as RightTab[]).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setRightTab(tab)}
@@ -701,12 +741,15 @@ export function PulsePage() {
                 </button>
               ))}
             </div>
-            <div className="flex-1 overflow-y-auto">
+            <div className={rightTab === "tasks" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "flex-1 overflow-y-auto"}>
               {rightTab === "team" ? (
                 <TeamTab canEdit={canEdit} filterResource={filterResource} setFilterResource={setFilterResource} />
               ) : rightTab === "epics" ? (
                 <EpicsTab
                   canEdit={canEdit}
+                  canEditEpic={canEditEpic}
+                  canCreateInEpic={canCreateInEpic}
+                  onAddTaskToEpic={(id) => void handleAddTaskToEpic(id)}
                   epicFilter={epicFilter}
                   setEpicFilter={setEpicFilter}
                   onAddEpic={() => void handleAddEpic()}
@@ -715,18 +758,29 @@ export function PulsePage() {
                 />
               ) : rightTab === "activity" ? (
                 <ActivityTab />
-              ) : !selectedFeature ? (
-                <div className="p-6 text-center text-sm" style={{ color: "#64748B" }}>{t("panel.selectBox")}</div>
               ) : (
-                <DetailsTab
-                  feature={selectedFeature}
-                  canEdit={canEditFeature(selectedFeature)}
-                  hideComments
-                  onClose={() => handleSelect(null)}
-                  onDuplicate={async () => {
-                    const newId = await duplicateFeature(selectedFeature.id);
-                    if (newId) handleSelect(newId);
-                  }}
+                <TasksTab
+                  features={features}
+                  epics={epics}
+                  selectedId={selectedId}
+                  onSelect={handleSelect}
+                  details={
+                    selectedFeature && (
+                      <DetailsTab
+                        feature={selectedFeature}
+                        canEdit={canEditFeature(selectedFeature)}
+                        canEditTarget={canEditFeature}
+                        access={taskAccess(selectedFeature)}
+                        hideComments
+                        onClose={() => handleSelect(null)}
+                        onLocate={() => handleLocate(selectedFeature.id)}
+                        onDuplicate={async () => {
+                          const newId = await duplicateFeature(selectedFeature.id);
+                          if (newId) handleSelect(newId);
+                        }}
+                      />
+                    )
+                  }
                 />
               )}
             </div>
@@ -738,6 +792,9 @@ export function PulsePage() {
               onSelect={handleSelect}
               canEdit={canEdit}
               canEditFeature={canEditFeature}
+              canEditEpic={(id) => canEditEpic(epics.find((e) => e.id === id))}
+              canMoveToEpic={(f, epicId) => taskAccess(f).moveToEpic(epicId)}
+              canCreateInEpic={canCreateInEpic}
               featureQuery={featureQuery}
               featureStatusFilter={featureStatusFilter}
               epicFilter={epicFilter}
@@ -753,9 +810,11 @@ export function PulsePage() {
           ) : (
             <CanvasView
               ref={attachCanvas}
+              canMoveToEpic={(f, epicId) => taskAccess(f).moveToEpic(epicId)}
               graph={graph}
               density={density}
-              scale={scale}
+              scale={timeScale}
+              setScale={setTimeScale}
               viewZoom={viewZoom}
               setViewZoom={setViewZoom}
               offsetX={offsetX}
@@ -775,8 +834,10 @@ export function PulsePage() {
               alwaysShowIds={justAddedIds}
               alwaysShowEpicIds={justAddedEpicIds}
               referenceDay={referenceDay}
+              today={today}
               canEdit={canEdit}
               canEditFeature={canEditFeature}
+              canEditEpic={(id) => canEditEpic(epics.find((e) => e.id === id))}
               onTimelineBoundsChange={setTimelineBounds}
             />
           )}
@@ -816,27 +877,8 @@ export function PulsePage() {
           </button>
         ))}
 
-        {writeError && (
-          <div
-            role="alert"
-            style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 201, background: "#FDECEA", color: "#8C2F22", border: "1px solid #F3C7C1", padding: "10px 14px", borderRadius: 8, fontSize: 12, maxWidth: 420, boxShadow: "0 8px 24px rgba(0,0,0,0.2)", display: "flex", alignItems: "flex-start", gap: 8 }}
-          >
-            <Icon name="warning" size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-            <span style={{ flex: 1 }}>{t(writeError.key)}</span>
-            <button onClick={clearWriteError} className="no-press" aria-label={t("common.close")} style={{ color: "#8C2F22" }}>
-              <Icon name="close" size={13} />
-            </button>
-          </div>
-        )}
-
-        {toast && (
-          <div
-            className="mono"
-            style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 200, background: "#123359", color: "#F0A875", border: "1px solid #EE7240", padding: "8px 14px", borderRadius: 8, fontSize: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.35)", pointerEvents: "none" }}
-          >
-            {toast.text}
-          </div>
-        )}
+        <StoreToasts />
+        <SubtaskDragGhost />
 
         {showInvite && uid && myRole && (
           <CollaboratorsDialog

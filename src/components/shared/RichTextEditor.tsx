@@ -35,6 +35,11 @@ export function RichTextEditor({ value, disabled, placeholder, minHeight = 60, o
   const [onExistingLink, setOnExistingLink] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [active, setActive] = useState<Record<string, boolean>>({});
+  /** href of the link the caret sits in — drives the "open link" bar. Inside a
+   * contentEditable a click on a link only places the caret, and a phone has
+   * no ⌘ for the modifier-click, so without this bar an added link could never
+   * be followed from an editable note. */
+  const [caretHref, setCaretHref] = useState<string | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -63,8 +68,10 @@ export function RichTextEditor({ value, disabled, placeholder, minHeight = 60, o
         }
       }
       state.heading = !!closestTag(el, "H3");
-      state.link = !!closestTag(el, "A");
+      const anchor = closestTag(el, "A");
+      state.link = !!anchor;
       setActive(state);
+      setCaretHref(anchor?.getAttribute("href") || null);
     };
     document.addEventListener("selectionchange", sync);
     return () => document.removeEventListener("selectionchange", sync);
@@ -227,6 +234,36 @@ export function RichTextEditor({ value, disabled, placeholder, minHeight = 60, o
           />
         </div>
       )}
+      {caretHref && linkDraft === null && !disabled && (
+        <div className="flex items-center gap-1 px-1.5 py-1" style={{ borderBottom: "1px solid #F1F5F9", background: "#F5F8FF" }}>
+          {/* A real anchor, so it gets the hand cursor, middle-click and the
+              browser's own new-tab handling. mouseDown is suppressed so the
+              editor keeps focus and the bar isn't torn down before the click. */}
+          <a
+            href={caretHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onMouseDown={(e) => e.preventDefault()}
+            title={t("editor.openLink")}
+            className="flex items-center gap-1 text-xs flex-1 min-w-0"
+            style={{ color: "#2563eb", cursor: "pointer" }}
+          >
+            <Icon name="open_in_new" size={13} style={{ flexShrink: 0 }} />
+            <span className="truncate underline">{caretHref}</span>
+          </a>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={openLinkDraft}
+            title={t("editor.link")}
+            aria-label={t("editor.link")}
+            className="flex items-center justify-center rounded no-press"
+            style={{ width: 24, height: 24, flexShrink: 0 }}
+          >
+            <Icon name="edit" size={13} style={{ color: "#475569" }} />
+          </button>
+        </div>
+      )}
       {linkDraft !== null && !disabled && (
         <div className="flex items-center gap-1 px-1 py-1" style={{ borderBottom: "1px solid #F1F5F9", background: "#FFF7F1" }}>
           <input
@@ -261,7 +298,7 @@ export function RichTextEditor({ value, disabled, placeholder, minHeight = 60, o
         onInput={scheduleEmit}
         // Drop the highlights too — several editors share the page, and a lit
         // "B" on an unfocused one describes a caret that is no longer there.
-        onBlur={() => { flush(); setActive({}); }}
+        onBlur={() => { flush(); setActive({}); setCaretHref(null); }}
         onPaste={onPaste}
         onKeyDown={onKeyDown}
         onClick={onClick}

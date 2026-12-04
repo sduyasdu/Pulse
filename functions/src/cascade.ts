@@ -74,8 +74,8 @@ export const onMemberRemoved = onDocumentDeleted("pulses/{pulseId}/pulseMembers/
 
 /**
  * SF8 — Resource-delete integrity. Strip the deleted resource id from every
- * feature's `resources`, its subtasks' `resources`, and `lead`. SF1 then
- * re-derives `assignedUids`/`leadUid` from the updated features.
+ * feature's `resources`, its subtasks' `resources`, `lead` and `coOwners`, and
+ * from every epic's `owner`/`coOwners`. SF1 then re-derives the uid denorms.
  */
 export const onResourceDelete = onDocumentDeleted("pulses/{pulseId}/resources/{resourceId}", async (event) => {
   const { pulseId, resourceId } = event.params;
@@ -91,11 +91,26 @@ export const onResourceDelete = onDocumentDeleted("pulses/{pulseId}/resources/{r
       const inResources = asArr(f.resources).includes(resourceId);
       const inChildren = children.some((c) => asArr(c?.resources).includes(resourceId));
       const isLead = f.lead === resourceId;
-      if (!inResources && !inChildren && !isLead) continue;
+      const isCoOwner = asArr(f.coOwners).includes(resourceId);
+      if (!inResources && !inChildren && !isLead && !isCoOwner) continue;
       const patch: Data = {};
       if (inResources) patch.resources = asArr(f.resources).filter((r) => r !== resourceId);
       if (inChildren) patch.children = children.map((c) => ({ ...c, resources: asArr(c?.resources).filter((r) => r !== resourceId) }));
       if (isLead) patch.lead = null;
+      if (isCoOwner) patch.coOwners = asArr(f.coOwners).filter((r) => r !== resourceId);
+      writer.update(doc.ref, patch);
+      n++;
+    }
+    // Epics name resources too (Ownership-Spec §2): owner and co-owners.
+    const epics = await db.collection(`pulses/${pulseId}/epics`).get();
+    for (const doc of epics.docs) {
+      const e = doc.data() as Data;
+      const isOwner = e.owner === resourceId;
+      const isCoOwner = asArr(e.coOwners).includes(resourceId);
+      if (!isOwner && !isCoOwner) continue;
+      const patch: Data = {};
+      if (isOwner) patch.owner = null;
+      if (isCoOwner) patch.coOwners = asArr(e.coOwners).filter((r) => r !== resourceId);
       writer.update(doc.ref, patch);
       n++;
     }

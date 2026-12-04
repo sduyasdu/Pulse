@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compactLayout, epicAtBox, epicBandsFor, stackRows } from "./layout";
+import { compactLayout, epicAtBox, epicBandRect, epicBandsFor, stackRows } from "./layout";
+import { boxHeight } from "./graphEffort";
 import { DEFAULT_GRAPH_CONFIG } from "@/types";
 import type { Epic } from "@/types";
 
@@ -70,15 +71,145 @@ describe("epicBandsFor", () => {
     expect(band.y1).toBe(10 + 90); // EPIC_MIN_H
   });
 
-  it("manual overrides extend but never clip the auto-fit extent", () => {
-    const epics = [{ ...epic("e1", 0, 100), manualY1: 50 }]; // smaller than auto-fit -> ignored
+  it("ignores manual overrides for a populated epic (it shrinks to its tasks)", () => {
+    const epics = [{ ...epic("e1", 0, 100), manualY1: 500, manualY0: -200, manualMinX: -50, manualMaxX: 400 }];
     const features = [{ id: "f1", x: 0, y: 0, duration: 5, epicId: "e1" }];
     const [band] = epicBandsFor(epics, features, graph);
-    expect(band.y1).toBeGreaterThanOrEqual(50);
+    expect(band.y1).toBeLessThan(500);
+    expect(band.y0).toBe(-30);
+    expect(band.minX).toBe(0);
+    expect(band.maxX).toBe(5);
+  });
 
-    const epics2 = [{ ...epic("e2", 0, 100), manualY1: 500 }]; // larger -> extends
-    const [band2] = epicBandsFor(epics2, [{ ...features[0], epicId: "e2" }], graph);
-    expect(band2.y1).toBe(500);
+  it("featureless epic still unions manual overrides", () => {
+    const [band] = epicBandsFor([{ ...epic("e1", 0, 100), manualY1: 500, manualMinX: 3, manualMaxX: 9 }], [], graph);
+    expect(band.y1).toBe(500);
+    expect(band.minX).toBe(3);
+    expect(band.maxX).toBe(9);
+  });
+
+  it("compresses a populated epic: manual X span ignored, band hugs the tasks", () => {
+    const epics = [{ ...epic("e1", 0, 100), manualMinX: 0, manualMaxX: 100 }];
+    const features = [
+      { id: "f1", x: 10, y: 100, duration: 4, epicId: "e1" },
+      { id: "f2", x: 16, y: 100, duration: 4, epicId: "e1" },
+    ];
+    const [band] = epicBandsFor(epics, features, graph);
+    expect(band.minX).toBe(10);
+    expect(band.maxX).toBe(20);
+  });
+
+  it("grows and shrinks live as a task moves, and shrinks when a task is removed", () => {
+    const epics = [{ ...epic("e1", 0, 100), manualMinX: 0, manualMaxX: 100 }];
+    const base = [
+      { id: "f1", x: 10, y: 100, duration: 4, epicId: "e1" },
+      { id: "f2", x: 16, y: 100, duration: 4, epicId: "e1" },
+    ];
+    // move f2 further right: band grows to its new end
+    const moved = base.map((f) => (f.id === "f2" ? { ...f, x: 30 } : f));
+    const [grown] = epicBandsFor(epics, moved, graph);
+    expect([grown.minX, grown.maxX]).toEqual([10, 34]);
+    // move f2 left of f1's end: band shrinks back
+    const back = base.map((f) => (f.id === "f2" ? { ...f, x: 12 } : f));
+    const [shrunk] = epicBandsFor(epics, back, graph);
+    expect([shrunk.minX, shrunk.maxX]).toEqual([10, 16]);
+    // remove f2: band fits the remaining task only
+    const [single] = epicBandsFor(epics, [base[0]], graph);
+    expect([single.minX, single.maxX]).toEqual([10, 14]);
+  });
+
+  it("vertical: y1 is the last task's y + boxHeight + EPIC_PAD_BOTTOM, manualY1 ignored", () => {
+    const f = { id: "f1", x: 0, y: 2000, duration: 4, epicId: "e1", work: 2 };
+    const epics = [{ ...epic("e1", 0, 100), manualY1: 5000, manualY0: -5000 }];
+    const [band] = epicBandsFor(epics, [f], graph);
+    expect(band.y1).toBe(2000 + boxHeight(f, graph) + 16);
+    expect(band.y0).toBe(1970);
+    expect(band.y1).toBeLessThan(5000);
+  });
+});
+
+describe("epicBandRect", () => {
+  const tasks = [
+    { x: 10, duration: 4 },
+    { x: 16, duration: 4 },
+  ];
+
+  it("pads the tasks by exactly 16px each side at dayWidth 26, offsetX 0", () => {
+    const r = epicBandRect({}, tasks, { dayWidth: 26, offsetX: 0 });
+    // leftmost task at 260px; rightmost task at 416px + 104px drawn
+    const left = 10 * 26 - 16;
+    const right = 16 * 26 + 4 * 26;
+    expect(r.left).toBe(left);
+    // width spans task edges (260..520) plus 16px each side = 292
+    expect(r.width).toBe(right - (left + 16) + 32);
+  });
+
+  it("covers each task's drawn right edge plus 16px at small dayWidth (34px task floor)", () => {
+    const short = [
+      { x: 10, duration: 1 },
+      { x: 20, duration: 1 },
+    ];
+    for (const dw of [26, 6.5]) {
+      const r = epicBandRect({}, short, { dayWidth: dw, offsetX: 0 });
+      const bandRight = r.left + r.width;
+      for (const t of short) {
+        const drawnRight = t.x * dw + Math.max(t.duration * dw, 34);
+        expect(bandRight).toBeGreaterThanOrEqual(drawnRight + 16);
+      }
+    }
+    // at dayWidth 6.5 the 1-day tasks are drawn 34px, so the right edge is
+    // driven by the 34px floor, not by 6.5px
+    const small = epicBandRect({}, short, { dayWidth: 6.5, offsetX: 0 });
+    expect(small.left + small.width).toBeGreaterThanOrEqual(20 * 6.5 + 34 + 16);
+  });
+
+  it("keeps the 160px minimum width, left anchored, for a single tiny task", () => {
+    const r = epicBandRect({}, [{ x: 5, duration: 1 }], { dayWidth: 10, offsetX: 0 });
+    expect(r.left).toBe(50 - 16);
+    expect(r.width).toBe(160);
+  });
+
+  it("shifts left by exactly offsetX and leaves width unchanged", () => {
+    const a = epicBandRect({}, tasks, { dayWidth: 26, offsetX: 0 });
+    const b = epicBandRect({}, tasks, { dayWidth: 26, offsetX: 100 });
+    expect(b.left - a.left).toBe(100);
+    expect(b.width).toBe(a.width);
+  });
+
+  it("featureless with no manual span: fixed 8px / 220px box", () => {
+    expect(epicBandRect({}, [], { dayWidth: 10, offsetX: 0 })).toEqual({ left: 8, width: 220 });
+  });
+
+  it("featureless with a manual span: old formula (-8 / +16)", () => {
+    const r = epicBandRect({ minX: 3, maxX: 9 }, [], { dayWidth: 10, offsetX: 5 });
+    expect(r.left).toBe(5 + 3 * 10 - 8);
+    expect(r.width).toBe((9 - 3) * 10 + 16);
+  });
+
+  it("invariant: every drawn task rect lies inside [left+16, left+width-16]", () => {
+    // deterministic pseudo-random fixtures
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (let trial = 0; trial < 25; trial++) {
+      const n = 1 + Math.floor(rnd() * 6);
+      const feats = Array.from({ length: n }, () => ({
+        x: Math.floor(rnd() * 300),
+        duration: 1 + Math.floor(rnd() * 20),
+      }));
+      for (const dw of [1, 6.5, 26, 100]) {
+        const offsetX = Math.floor(rnd() * 500);
+        const r = epicBandRect({}, feats, { dayWidth: dw, offsetX });
+        for (const f of feats) {
+          const x = offsetX + f.x * dw;
+          const drawnRight = x + Math.max(f.duration * dw, 34);
+          expect(x).toBeGreaterThanOrEqual(r.left + 16);
+          expect(drawnRight).toBeLessThanOrEqual(r.left + r.width - 16);
+        }
+      }
+    }
   });
 });
 
