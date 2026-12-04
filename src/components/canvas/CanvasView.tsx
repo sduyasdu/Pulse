@@ -233,6 +233,9 @@ interface CanvasViewProps {
   /** Day-index the vertical marker line sits on (a selectable reference date;
    * defaults to today). */
   referenceDay: number;
+  /** The current day-index, for the "today" label. Optional: absent = read the
+   * clock at render, which is the old behaviour. */
+  today?: number;
   canEdit: boolean;
   /** Per-feature edit gate (a Scoped Editor edits what they lead, own or co-own
    * — Ownership-Spec §3); `canEdit` stays the Pulse-wide gate for adding/epics. */
@@ -246,7 +249,7 @@ interface CanvasViewProps {
 type DragKind = "move" | "resize-left" | "resize-right" | "resize-effort";
 
 export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function CanvasView(
-  { graph, density, scale, setScale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, canEdit, canEditFeature, canEditEpic, canMoveToEpic, onTimelineBoundsChange },
+  { graph, density, scale, setScale, viewZoom, setViewZoom, offsetX, setOffsetX, epicsShrunk, showDelays, selectedId, onSelect, filterResource, featureQuery, featureStatusFilter, epicFilter, cycleFilter, defaultCycleId, compactFilter, myResourceIds, alwaysShowIds, alwaysShowEpicIds, referenceDay, today, canEdit, canEditFeature, canEditEpic, canMoveToEpic, onTimelineBoundsChange },
   ref,
 ) {
   const coarse = useCoarsePointer();
@@ -1478,7 +1481,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
             ))}
             <div style={{ position: "absolute", left: xForDay(referenceDay), top: 0, height: contentHeight, width: 2, background: "#EE7240", opacity: 0.7, pointerEvents: "none" }}>
               <span className="mono" style={{ position: "absolute", top: 4, left: 6, fontSize: 10, color: "#D85A28", background: "#F7E8DA", padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>
-                {referenceDay === todayIndex() ? "today" : dateForDay(referenceDay).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
+                {referenceDay === (today ?? todayIndex()) ? "today" : dateForDay(referenceDay).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
               </span>
             </div>
 

@@ -15,6 +15,7 @@ import { overLimitCount } from "@/domain/assignments";
 import { BASE_DAY_WIDTH, DENSITY_DAY_PX, cycleOfTask, type Density } from "@/domain/constants";
 import { isWeekend as isWeekendDay, todayIndex } from "@/domain/dateUtils";
 import { useJustAdded, filterSignatureOf } from "@/hooks/useJustAdded";
+import { useToday } from "@/hooks/useToday";
 import { statusFilterOptions } from "@/domain/statusFilterOptions";
 import { loadPulseView, savePulseView } from "@/domain/pulseView";
 import { roleMeta, capsOf, canEditTaskFor, canEditEpicFor, canCreateInEpicFor, canChangeTaskOwnershipFor, canMoveTaskToEpicFor } from "@/domain/permissions";
@@ -289,7 +290,15 @@ export function PulsePage() {
   const [viewMode, setViewMode] = useState<"canvas" | "board">("canvas");
   // The selectable reference date the canvas marker line sits on (defaults to
   // today); picking a date moves the line and centers the view on it.
+  const today = useToday();
   const [referenceDay, setReferenceDay] = useState(() => todayIndex());
+  // When "today" rolls over (tab left open overnight), a marker that was on the
+  // old today follows to the new one. A date the user picked is left alone.
+  const prevTodayRef = useRef(today);
+  useEffect(() => {
+    if (referenceDay === prevTodayRef.current && referenceDay !== today) setReferenceDay(today);
+    prevTodayRef.current = today;
+  }, [today, referenceDay]);
   const [density, setDensity] = useState<Density>("week");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<RightTab>("tasks");
@@ -825,6 +834,7 @@ export function PulsePage() {
               alwaysShowIds={justAddedIds}
               alwaysShowEpicIds={justAddedEpicIds}
               referenceDay={referenceDay}
+              today={today}
               canEdit={canEdit}
               canEditFeature={canEditFeature}
               canEditEpic={(id) => canEditEpic(epics.find((e) => e.id === id))}
