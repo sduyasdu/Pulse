@@ -22,7 +22,7 @@ import { buildTimeline } from "@/domain/timeline";
 import { matchesCycleFilter } from "@/domain/cycleBoard";
 import { stickyLabelShift, stickyLabelWidth } from "@/domain/stickyLabel";
 import { labelOf } from "@/domain/seedLabels";
-import { statusesForTask } from "@/domain/constants";
+import { DONE_STATUS_ID, statusesForTask } from "@/domain/constants";
 import { anchoredOffsetX, clampTimeScale, stepTimeScale } from "@/domain/timeScale";
 import { BASE_DAY_WIDTH, CONTENT_MIN_HEIGHT, DENSITY_DAY_PX, colorForName, hexA, statusMetaInCycle, type Density } from "@/domain/constants";
 import { useDebouncedText } from "@/hooks/useDebouncedText";
@@ -1883,7 +1883,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                               </span>
                             )}
                             <span style={{ width: 7, height: 7, borderRadius: "50%", background: cm.border, flexShrink: 0 }} />
-                            <SubtaskRowTitle text={c.title} />
+                            <SubtaskRowTitle text={c.title} done={c.status === DONE_STATUS_ID} />
                             {resp ? (
                               <ResourceBadge resourceId={resp.id} size={16} title={resp.name} />
                             ) : (
@@ -2011,11 +2011,12 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
  * full title shows on hover — through `useFullTextTip`, not the browser's
  * `title` attribute it replaces, which waits about a second and cannot be
  * styled. On touch, the full title is in the Details panel, one tap away. */
-function SubtaskRowTitle({ text }: { text: string }) {
+function SubtaskRowTitle({ text, done }: { text: string; done?: boolean }) {
   const { handlers, tip } = useFullTextTip(text);
   return (
     <>
-      <span className="text-xs truncate flex-1" {...handlers} style={{ color: "#334155" }}>{text}</span>
+      {/* Done subtasks are struck through and muted, so what is left reads at a glance. */}
+      <span className="text-xs truncate flex-1" {...handlers} style={{ color: done ? "#94A3B8" : "#334155", textDecoration: done ? "line-through" : undefined }}>{text}</span>
       {tip}
     </>
   );
