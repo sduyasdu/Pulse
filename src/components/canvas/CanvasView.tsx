@@ -1690,11 +1690,10 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
               const est = estimateEffort(box, graph);
               const assigned = assignedEffort(box);
               const coverage = Math.round((assigned / Math.max(0.1, est)) * 100);
-              // Every leaf/collapsed box gets the full-detail hover card, so the
-              // behaviour is consistent regardless of the box's size and the
-              // md/allocation figures are always reachable. Expanded boxes are
-              // excluded — they already list their subtasks and assignees inline.
-              const showHover = !expanded;
+              // Every box — leaf, collapsed or expanded — gets the full-detail hover
+              // card, so the behaviour is consistent regardless of the box's size and
+              // the dates, md and allocation figures are always reachable. Expanded
+              // boxes list subtasks inline but not those figures.
               // Schedule-delay chips (shown inside the box's top-right when the
               // delays toggle is on and there's a baseline that has slipped).
               const hasBaseline = box.plannedX != null && box.plannedDuration != null;
@@ -1727,7 +1726,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                   }
                   onPointerDown={(e) => startBoxInteraction(box, e)}
                   onContextMenu={(e) => e.preventDefault()}
-                  onPointerEnter={(e) => { if (!coarse && showHover && !dragId && !isPanning && !subtaskDrag) setHoverCard({ x: e.clientX, y: e.clientY, box }); }}
+                  onPointerEnter={(e) => { if (!coarse && !dragId && !isPanning && !subtaskDrag) setHoverCard({ x: e.clientX, y: e.clientY, box }); }}
                   onPointerLeave={() => { if (!coarse) setHoverCard((h) => (h && h.box.id === box.id ? null : h)); }}
                   onDragOver={(e) => {
                     e.preventDefault();
