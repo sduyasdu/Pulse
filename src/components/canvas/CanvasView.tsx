@@ -1812,7 +1812,7 @@ export const CanvasView = forwardRef<CanvasViewHandle, CanvasViewProps>(function
                       )}
                       <span style={{ width: 10, height: 10, borderRadius: "50%", background: staffingColor(box, graph), flexShrink: 0, border: "1px solid rgba(255,255,255,0.7)", boxShadow: "0 0 0 1px rgba(15,23,42,0.1)" }} />
                       {box.labelColor && <span style={{ width: 10, height: 10, borderRadius: 2, background: box.labelColor, flexShrink: 0 }} />}
-                      <span className="text-xs font-semibold truncate" title={box.title} style={{ color: "#1F2330" }}>{box.title}</span>
+                      <span className="text-xs font-semibold truncate" title={box.title} style={{ color: "#1F2330", textDecoration: box.status === DONE_STATUS_ID ? "line-through" : undefined }}>{box.title}</span>
                     </div>
                     {box.plannedX != null && !showDelayChips && <Icon name="keep" size={12} title={t("canvas.baselineSet")} className="flex-shrink-0" />}
                     {(box.attachments || []).length > 0 && <span className="mono flex-shrink-0" style={{ fontSize: 9, color: "#D85A28" }}><Icon name="attach_file" size={11} />{box.attachments!.length}</span>}
